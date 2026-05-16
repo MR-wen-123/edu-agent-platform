@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智教未来 | 教育智能体平台</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div class="toast-container" id="toastContainer"></div>
+<div class="app-container">
+    <div class="sidebar">
+        <div class="logo-area">
+            <div style="font-size: 2.5rem; margin-bottom: 10px;">🧠</div>
+            <h1>智教未来</h1>
+            <p>教育智能体平台</p>
+        </div>
+        <div class="nav-menu">
+            <div class="nav-item active" data-tab="agents">🤖 智能体中心</div>
+            <div class="nav-item" data-tab="knowledge">📚 知识库工坊</div>
+        </div>
+        <div style="color: #94a3b8; font-size: 0.8rem; text-align: center;">
+            💻 国产模型栈<br>DeepSeek · 豆包 · 智谱 · 文心
+        </div>
+    </div>
+    <div class="main-content">
+        <div class="header-bar">
+            <div class="page-title">
+                <h2>🤖 教育智能体工作台</h2>
+            </div>
+            <div class="header-right">
+                <button class="btn-primary" id="createAgentBtn">➕ 创建智能体</button>
+                <div class="user-info" id="userInfo">
+                    <div class="user-avatar">👤</div>
+                    <div>
+                        <div id="userName">未登录</div>
+                        <div id="userRole" class="role-badge">访客</div>
+                    </div>
+                    <button class="btn-secondary" id="logoutBtn">🚪 退出</button>
+                </div>
+            </div>
+        </div>
+        <div id="agentsContainer" class="agents-grid"></div>
+    </div>
+</div>
+
+<!-- 创建/编辑智能体模态框 -->
+<div class="modal-overlay hidden" id="agentModal">
+    <div class="modal">
+        <div class="modal-header">
+            <span id="modalTitle">创建教育智能体</span>
+            <span style="cursor:pointer" id="closeModalBtn">✕</span>
+        </div>
+        <div class="modal-content">
+            <div class="form-group">
+                <label>智能体名称</label>
+                <input type="text" id="agentNameInput" placeholder="例如：语文老师">
+            </div>
+            <div class="form-group">
+                <label>系统提示词</label>
+                <textarea id="agentPromptInput" placeholder="描述智能体的角色设定"></textarea>
+            </div>
+            <div class="form-group">
+                <label>基础模型</label>
+                <select id="agentModelSelect">
+                    <option value="DeepSeek-V2">DeepSeek-V2</option>
+                    <option value="豆包(角色版)">豆包(角色版)</option>
+                    <option value="智谱GLM-4">智谱GLM-4</option>
+                    <option value="文心一言4.0">文心一言4.0</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>场景分类</label>
+                <input type="text" id="agentCatInput" placeholder="例如：学科导师/学伴">
+            </div>
+            <div class="form-group">
+                <label>工作流</label>
+                <select id="agentWorkflowSelect">
+                    <option value="标准问答流">标准问答流</option>
+                    <option value="反思教学流">反思教学流</option>
+                    <option value="角色扮演流">角色扮演流</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>欢迎语</label>
+                <input type="text" id="agentWelcomeInput" placeholder="例如：同学你好">
+            </div>
+            <div class="form-group">
+                <label>📚 关联知识库 <span style="font-weight:normal;color:#718096;font-size:0.85em;">（选择后，AI回答时会参考这些知识）</span></label>
+                <div id="agentKbList" style="max-height:150px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:8px;background:#fafbfc;"></div>
+            </div>
+            <div class="form-group coop-row">
+                <label style="display:flex;align-items:center;gap:12px;">
+                    <span style="display:flex;align-items:center;gap:6px;white-space:nowrap;">
+                        <input type="checkbox" id="agentCoopCheck" style="width:16px;height:16px;margin:0;">
+                        <span>🔗 多模型协同</span>
+                    </span>
+                    <span id="coopModelSpan" style="display:none;align-items:center;gap:6px;">
+                        <span style="color:#64748b;white-space:nowrap;">协同模型：</span>
+                        <select id="agentCoopModelSelect" style="width:auto;padding:5px 10px;font-size:0.85rem;">
+                            <option value="智谱GLM-4">智谱GLM-4</option>
+                            <option value="DeepSeek-V2">DeepSeek-V2</option>
+                            <option value="豆包(角色版)">豆包(角色版)</option>
+                            <option value="文心一言4.0">文心一言4.0</option>
+                        </select>
+                    </span>
+                </label>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" id="cancelModalBtn">取消</button>
+            <button class="btn-primary" id="saveAgentBtn">保存</button>
+        </div>
+    </div>
+</div>
+
+<!-- 知识库工坊模态框 -->
+<div class="modal-overlay hidden" id="knowledgeModal">
+    <div class="modal" style="max-width:720px;">
+        <div class="modal-header">
+            <span>📚 知识库工坊</span>
+            <span style="cursor:pointer" id="closeKbModal">✕</span>
+        </div>
+        <div class="modal-content">
+            <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:0.9em;">
+                <div style="font-weight:600;color:#0369a1;margin-bottom:4px;">📄 文件上传说明</div>
+                <div style="color:#0284c7;line-height:1.5;">
+                    <span style="display:inline-block;margin-right:8px;"><b>支持格式：</b>.txt, .md, .csv, .pdf, .docx</span>
+                    <br>
+                    <span style="display:inline-block;margin-right:8px;"><b>注意：</b>Word文档请使用 .docx 格式（2007及以上版本），不支持旧版 .doc 格式</span>
+                    <br>
+                    <span><b>提示：</b>如果文档格式不支持，可以直接复制文本内容使用「手动创建」</span>
+                </div>
+            </div>
+            <div class="kb-toolbar" id="kbToolbar">
+                <input type="text" class="kb-search" id="kbSearchInput" placeholder="🔍 搜索知识库...">
+                <button class="btn-blue" id="uploadKbBtn">📤 上传文档</button>
+                <button class="btn-green" id="createKbBtn">✏️ 手动创建</button>
+                <input type="file" id="kbFileInput" accept=".txt,.md,.csv,.pdf,.docx" style="display:none;">
+            </div>
+            <div class="kb-stats" id="kbStats"></div>
+            <div class="kb-grid" id="kbGrid"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" id="closeKbBtn">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- 知识库查看内容模态框 -->
+<div class="modal-overlay hidden" id="kbViewModal">
+    <div class="modal" style="max-width:720px;">
+        <div class="modal-header">
+            <span id="kbViewTitle">📄 知识库内容</span>
+            <span style="cursor:pointer" id="closeKbViewModal">✕</span>
+        </div>
+        <div class="modal-content">
+            <div id="kbViewMeta" style="margin-bottom:12px;"></div>
+            <div class="kb-content-view" id="kbViewContent"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" id="closeKbViewBtn">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- 知识库编辑模态框 -->
+<div class="modal-overlay hidden" id="kbEditModal">
+    <div class="modal" style="max-width:720px;">
+        <div class="modal-header">
+            <span id="kbEditTitle">✏️ 编辑知识库</span>
+            <span style="cursor:pointer" id="closeKbEditModal">✕</span>
+        </div>
+        <div class="modal-content">
+            <div class="form-group">
+                <label>知识库名称</label>
+                <input type="text" id="kbEditName" placeholder="输入知识库名称">
+            </div>
+            <div class="form-group">
+                <label>知识库内容</label>
+                <textarea id="kbEditContent" style="min-height:250px;" placeholder="输入知识库内容"></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" id="cancelKbEditBtn">取消</button>
+            <button class="btn-primary" id="saveKbEditBtn">保存</button>
+        </div>
+    </div>
+</div>
+
+<!-- 知识库手动创建模态框 -->
+<div class="modal-overlay hidden" id="kbCreateModal">
+    <div class="modal" style="max-width:720px;">
+        <div class="modal-header">
+            <span>✏️ 手动创建知识库</span>
+            <span style="cursor:pointer" id="closeKbCreateModal">✕</span>
+        </div>
+        <div class="modal-content">
+            <div class="form-group">
+                <label>知识库名称</label>
+                <input type="text" id="kbCreateName" placeholder="例如：高中物理知识点">
+            </div>
+            <div class="form-group">
+                <label>知识库内容</label>
+                <textarea id="kbCreateContent" style="min-height:250px;" placeholder="输入知识库内容，支持多段文本"></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" id="cancelKbCreateBtn">取消</button>
+            <button class="btn-green" id="saveKbCreateBtn">创建</button>
+        </div>
+    </div>
+</div>
+
+<!-- 知识库删除确认模态框 -->
+<div class="modal-overlay hidden" id="kbDeleteModal">
+    <div class="modal" style="max-width:440px;">
+        <div class="modal-header">
+            <span>⚠️ 确认删除</span>
+            <span style="cursor:pointer" id="closeKbDeleteModal">✕</span>
+        </div>
+        <div class="modal-content">
+            <p id="kbDeleteMsg">确定要删除这个知识库吗？此操作不可撤销。</p>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" id="cancelKbDeleteBtn">取消</button>
+            <button class="btn-danger" id="confirmKbDeleteBtn">删除</button>
+        </div>
+    </div>
+</div>
+
+<!-- 确认删除模态框 -->
+<div class="modal-overlay hidden" id="confirmDeleteModal">
+    <div class="modal">
+        <div class="modal-header">
+            <span>确认删除</span>
+            <span style="cursor:pointer" id="closeConfirmBtn">✕</span>
+        </div>
+        <div class="modal-content">
+            <p>确定要删除这个智能体吗？此操作不可撤销。</p>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" id="cancelDeleteBtn">取消</button>
+            <button class="btn-danger" id="confirmDeleteBtn">删除</button>
+        </div>
+    </div>
+</div>
+
+<script src="js/app.js"></script>
+</body>
+</html>

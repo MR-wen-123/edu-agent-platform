@@ -1,0 +1,161 @@
+/* 全局样式重置 */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+/* 页面主体布局 */
+body { font-family: Arial, sans-serif; background: #f0f7ff; height: 100vh; display: flex; flex-direction: row; }
+
+/* 主体内容区 */
+.main-area { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+/* 左侧智能体侧边栏容器 */
+.sidebar { width: 240px; background: white; border-right: 1px solid #e2edf2; display: flex; flex-direction: column; overflow: hidden; }
+
+/* 侧边栏头部标题 */
+.sidebar-header { padding: 16px; border-bottom: 1px solid #e2edf2; font-weight: 600; color: #1e6f5c; font-size: 1rem; }
+
+/* 用户角色标签 */
+.sidebar-header .role-tag { font-size: 0.75rem; color: #64748b; font-weight: normal; }
+
+/* 侧边栏智能体列表容器 */
+.sidebar-list { flex: 1; overflow-y: auto; padding: 8px; }
+
+/* 单个智能体卡片项 */
+.sidebar-agent { padding: 12px 14px; border-radius: 10px; cursor: pointer; margin-bottom: 4px; transition: all 0.2s; display: flex; align-items: center; gap: 10px; }
+
+/* 智能体卡片悬停态 */
+.sidebar-agent:hover { background: #f0f7ff; }
+
+/* 智能体卡片激活态 */
+.sidebar-agent.active { background: #1e6f5c; color: white; }
+
+/* 激活态下智能体场景分类文字颜色 */
+.sidebar-agent.active .agent-scene { color: rgba(255,255,255,0.7); }
+
+/* 智能体图标 */
+.sidebar-agent .agent-icon { font-size: 1.2rem; }
+
+/* 智能体文字信息容器 */
+.sidebar-agent .agent-info { flex: 1; min-width: 0; }
+
+/* 智能体名称 */
+.sidebar-agent .agent-name { font-size: 0.9rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 智能体场景分类 */
+.sidebar-agent .agent-scene { font-size: 0.7rem; color: #94a3b8; margin-top: 2px; }
+
+/* 移动端侧边栏切换按钮 */
+.sidebar-toggle { display: none; position: fixed; left: 0; top: 50%; z-index: 100; background: #1e6f5c; color: white; border: none; padding: 10px 6px; border-radius: 0 8px 8px 0; cursor: pointer; font-size: 1rem; }
+
+/* 移动端适配：隐藏侧边栏，展开后覆盖显示 */
+@media (max-width: 768px) { .sidebar { display: none; position: fixed; left: 0; top: 0; bottom: 0; z-index: 99; } .sidebar.open { display: flex; } .sidebar-toggle { display: block; } }
+
+/* 对话顶部标题栏 */
+.chat-header { background: white; padding: 16px 24px; border-bottom: 1px solid #e2edf2; display: flex; justify-content: space-between; align-items: center; }
+
+/* 标题区域文字 */
+.header-info h2 { font-size: 1.3rem; color: #1e6f5c; }
+
+/* 标题栏右侧按钮组 */
+.header-right { display: flex; align-items: center; gap: 20px; }
+
+/* 用户信息区域 */
+.user-info { display: flex; align-items: center; gap: 12px; }
+
+/* 用户头像圆形样式 */
+.user-avatar { width: 36px; height: 36px; background: linear-gradient(135deg, #667eea, #764ba2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-size: 1rem; }
+
+/* 角色徽章（学生） */
+.role-badge { font-size: 0.65rem; padding: 2px 8px; border-radius: 16px; background: #dcfce7; color: #166534; }
+
+/* 角色徽章（教师） */
+.role-badge.teacher { background: #fef3c7; color: #b45309; }
+
+/* 退出/返回按钮 */
+.logout-btn { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 6px 14px; border-radius: 30px; color: #475569; font-size: 0.85rem; cursor: pointer; }
+
+/* 语音控制区域 */
+.voice-control { display: flex; align-items: center; gap: 12px; }
+
+/* 自动播报切换按钮 */
+.voice-btn { background: #eef2ff; border: none; padding: 8px 16px; border-radius: 40px; cursor: pointer; font-size: 0.9rem; }
+
+/* 自动播报按钮激活状态 */
+.voice-btn.active { background: #1e6f5c; color: white; }
+
+/* 语音输入按钮 */
+.voice-input-btn { background: #fff3e0; border: 1px solid #ffb74d; padding: 10px; border-radius: 50%; cursor: pointer; font-size: 1.1rem; color: #f57c00; }
+
+/* 语音输入按钮悬停态 */
+.voice-input-btn:hover { background: #ffe0b2; }
+
+/* 语音输入按钮录音中状态 */
+.voice-input-btn.recording { background: #ffebee; border-color: #ef5350; color: #e53935; animation: pulse 1s infinite; }
+
+/* 录音中脉冲动画 */
+@keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+
+/* 语音语言选择下拉框 */
+.language-select { padding: 6px 12px; border: 1px solid #cfdfe8; border-radius: 20px; font-size: 0.85rem; background: white; }
+
+/* 语音分析反馈卡片 */
+.speech-feedback { background: #e8f5e9; border-left: 4px solid #4caf50; padding: 12px 16px; margin-top: 8px; border-radius: 0 12px 12px 0; font-size: 0.9rem; }
+
+/* 发音评分标签 */
+.speech-score { display: inline-block; background: #1e6f5c; color: white; padding: 4px 12px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; margin-right: 8px; }
+
+/* 发音纠正高亮 */
+.speech-correction { color: #e53935; font-weight: 500; }
+
+/* 改进建议文字 */
+.speech-suggestion { color: #1565c0; font-style: italic; }
+
+/* 消息列表容器 */
+.chat-messages { flex: 1; overflow-y: auto; padding: 24px; }
+
+/* 单条消息容器 */
+.message { margin-bottom: 16px; }
+
+/* 用户消息靠右对齐 */
+.user-message { text-align: right; }
+
+/* 机器人消息靠左对齐 */
+.bot-message { text-align: left; }
+
+/* 消息气泡通用样式 */
+.message-bubble { display: inline-block; padding: 12px 18px; border-radius: 24px; max-width: 80%; word-wrap: break-word; }
+
+/* 用户消息气泡 */
+.user-message .message-bubble { background: #1e6f5c; color: white; }
+
+/* 输入方式标签（语音/文字） */
+.input-method-tag { font-size: 0.75rem; color: #94a3b8; margin-top: 4px; display: flex; align-items: center; gap: 6px; justify-content: flex-end; line-height: 1; }
+
+/* 输入方式标签中的 SVG 图标对齐 */
+.input-method-tag svg { flex-shrink: 0; display: block; align-self: center; }
+
+/* 回听按钮 */
+.replay-btn { font-size: 0.7rem; padding: 2px 8px; color: #94a3b8; border: 1px solid #dde4ea; border-radius: 12px; background: transparent; }
+
+/* 回听按钮悬停态 */
+.replay-btn:hover { background: #eef2ff; color: #1e6f5c; }
+
+/* 机器人消息气泡 */
+.bot-message .message-bubble { background: white; border: 1px solid #dbecf2; }
+
+/* 思考中动画文字 */
+.typing { color: #6c8b9e; }
+
+/* 底部输入区域 */
+.chat-input-area { background: white; padding: 20px 24px; border-top: 1px solid #e2edf2; display: flex; gap: 12px; }
+
+/* 文字输入框 */
+.chat-input-area input { flex: 1; padding: 12px 18px; border: 1px solid #cfdfe8; border-radius: 40px; font-size: 0.95rem; }
+
+/* 发送按钮 */
+.chat-input-area button { background: #1e6f5c; border: none; padding: 0 24px; border-radius: 40px; color: white; font-weight: 600; cursor: pointer; }
+
+/* 消息朗读按钮 */
+.voice-msg-btn { background: none; border: none; color: #5b6e8c; cursor: pointer; font-size: 0.8rem; padding: 4px 8px; border-radius: 20px; }
+
+/* 消息朗读按钮悬停态 */
+.voice-msg-btn:hover { background: #eef2ff; color: #1e6f5c; }
