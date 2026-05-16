@@ -296,6 +296,50 @@ body {
     display: block;
 }
 
+/* ===== 成功消息提示 ===== */
+.success-message {
+    color: #276749;
+    margin-top: 16px;
+    padding: 12px;
+    background: #f0fff4;
+    border-radius: 10px;
+    display: none;
+    text-align: center;
+    border: 1px solid #9ae6b4;
+    font-size: 0.9rem;
+}
+
+.success-message.show {
+    display: block;
+}
+
+/* ===== 表单字段提示 ===== */
+.field-hint {
+    margin-top: 6px;
+    font-size: 0.8rem;
+    color: #94a3b8;
+    min-height: 1.2em;
+}
+
+.field-hint.valid {
+    color: #276749;
+}
+
+.field-hint.invalid {
+    color: #e53e3e;
+}
+
+.field-hint.checking {
+    color: #64748b;
+}
+
+.login-btn:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
 /* ===== 响应式：小屏幕适配（≤700px） ===== */
 @media (max-width: 700px) {
     .login-container {

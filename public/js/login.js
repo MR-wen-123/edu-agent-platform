@@ -1,14 +1,21 @@
 /* ===== API 基础路径 ===== */
 const API_BASE = '/api';
 
-/* ===== 显示错误提示并3秒后自动隐藏 ===== */
 function showError(message) {
     const errorDiv = document.getElementById('errorMessage');
+    const successDiv = document.getElementById('successMessage');
+    if (successDiv) successDiv.classList.remove('show');
     errorDiv.textContent = message;
     errorDiv.classList.add('show');
-    setTimeout(function () {
-        errorDiv.classList.remove('show');
-    }, 3000);
+}
+
+function showSuccess(message) {
+    const errorDiv = document.getElementById('errorMessage');
+    const successDiv = document.getElementById('successMessage');
+    if (!successDiv) return;
+    if (errorDiv) errorDiv.classList.remove('show');
+    successDiv.textContent = message;
+    successDiv.classList.add('show');
 }
 
 /* ===== 设置 Cookie ===== */
@@ -55,6 +62,24 @@ document.addEventListener('DOMContentLoaded', function () {
     var roleInput = document.getElementById('role');
     var loginForm = document.getElementById('loginForm');
     var errorMessage = document.getElementById('errorMessage');
+    var params = new URLSearchParams(window.location.search);
+
+    if (params.get('registered') === '1') {
+        var registeredUser = params.get('username') || '';
+        showSuccess('注册成功！请使用学生身份登录' + (registeredUser ? '（用户名：' + registeredUser + '）' : ''));
+        if (registeredUser) {
+            document.getElementById('username').value = registeredUser;
+        }
+        var studentTab = document.querySelector('.role-tab[data-role="student"]');
+        if (studentTab) {
+            roleTabs.forEach(function (t) { t.classList.remove('active'); });
+            studentTab.classList.add('active');
+            roleInput.value = 'student';
+        }
+        if (window.history.replaceState) {
+            window.history.replaceState({}, document.title, 'login.html');
+        }
+    }
 
     /* ===== 角色选项卡切换 ===== */
     roleTabs.forEach(function (tab) {

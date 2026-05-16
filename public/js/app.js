@@ -52,6 +52,28 @@ function escapeHtml(str) {
     });
 }
 
+function escapeAttr(str) {
+    return escapeHtml(str).replace(/"/g, '&quot;');
+}
+
+/* 智能体卡片：单行展示关联知识库名称（截断 + 折叠多余项） */
+function buildAgentKbLineHtml(kbNames) {
+    if (!kbNames || !kbNames.length) return '';
+    var maxVisible = 2;
+    var prefixLen = 10;
+    var visible = kbNames.slice(0, maxVisible).map(function(name) {
+        return name.length > prefixLen ? name.substring(0, prefixLen) + '…' : name;
+    });
+    var hidden = kbNames.length - maxVisible;
+    var lineText = visible.join(' · ');
+    if (hidden > 0) lineText += ' +' + hidden;
+    var fullTitle = kbNames.join('、');
+    return '<div class="agent-kb-line" title="' + escapeAttr(fullTitle) + '">' +
+        '<span class="agent-kb-label">📚</span>' +
+        '<span class="agent-kb-text">' + escapeHtml(lineText) + '</span>' +
+        '</div>';
+}
+
 /* Toast 消息提示 */
 function showToast(message, type) {
     type = type || 'info';
@@ -136,6 +158,8 @@ var currentEditAgentId = null;
 var currentDeleteAgentId = null;
 var currentDeleteKbId = null;
 var currentEditKbId = null;
+var currentViewKbId = null;
+var kbPollTimer = null;
 
 /* ================================================================
    智能体数据加载与渲染
@@ -162,9 +186,7 @@ function renderAgentList() {
                 return kb ? kb.name : null;
             }).filter(Boolean);
             if (kbNames.length) {
-                kbHtml = '<div style="margin-top:6px;">' + kbNames.map(function(n) {
-                    return '<span style="display:inline-block;font-size:0.75em;background:#edf2f7;color:#4a5568;padding:2px 8px;border-radius:4px;margin:2px 2px;">📚 ' + escapeHtml(n) + '</span>';
-                }).join('') + '</div>';
+                kbHtml = buildAgentKbLineHtml(kbNames);
             }
         }
         return '<div class="agent-card" data-id="' + agent.id + '">' +
@@ -429,16 +451,21 @@ function renderKnowledgeList(filter) {
                 }).join('') +
                 '</div>';
         }
+        var downloadBtnHtml = (kb.hasSourceFile || kb.sourceFile)
+            ? '<button class="kb-action-btn download-kb" data-id="' + kb.id + '" title="下载原始文件">📥</button>'
+            : '';
         var actionsHtml = '';
         if (isTeacher) {
             actionsHtml = '<div class="kb-card-actions">' +
                 '<button class="kb-action-btn view-kb" data-id="' + kb.id + '" title="查看">👁️</button>' +
+                downloadBtnHtml +
                 '<button class="kb-action-btn edit-kb" data-id="' + kb.id + '" title="编辑">✏️</button>' +
                 '<button class="kb-action-btn danger delete-kb" data-id="' + kb.id + '" title="删除">🗑️</button>' +
                 '</div>';
         } else {
             actionsHtml = '<div class="kb-card-actions">' +
                 '<button class="kb-action-btn view-kb" data-id="' + kb.id + '" title="查看">👁️</button>' +
+                downloadBtnHtml +
                 '</div>';
         }
         var charCount = kb.charCount || (kb.fullContent ? kb.fullContent.length : 0);
@@ -467,6 +494,12 @@ function renderKnowledgeList(filter) {
     grid.querySelectorAll('.view-kb').forEach(function(btn) {
         btn.addEventListener('click', function() { viewKnowledge(btn.dataset.id); });
     });
+    grid.querySelectorAll('.download-kb').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            downloadKnowledgeFile(btn.dataset.id);
+        });
+    });
     if (isTeacher) {
         grid.querySelectorAll('.edit-kb').forEach(function(btn) {
             btn.addEventListener('click', function() { openEditKbModal(btn.dataset.id); });
@@ -481,10 +514,47 @@ function renderKnowledgeList(filter) {
    知识库 CRUD 操作
    ================================================================ */
 
+async function downloadKnowledgeFile(id) {
+    var kb = knowledgeBases.find(function(k) { return k.id === id; });
+    if (!kb) return;
+    if (!kb.hasSourceFile && !kb.sourceFile) {
+        showToast('该知识库无原始上传文件', 'error');
+        return;
+    }
+    var token = getToken();
+    try {
+        var res = await fetch(API_BASE + '/knowledge/' + id + '/download', {
+            headers: token ? { Authorization: token } : {}
+        });
+        if (res.status === 401) {
+            deleteCookie('user');
+            window.location.href = 'login.html';
+            return;
+        }
+        if (!res.ok) {
+            var err = await res.json().catch(function() { return {}; });
+            throw new Error(err.error || err.message || '下载失败');
+        }
+        var blob = await res.blob();
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = kb.originalFileName || kb.name || 'knowledge-file';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('文件下载已开始', 'success');
+    } catch (e) {
+        showToast(e.message || '下载失败', 'error');
+    }
+}
+
 /* 查看知识库详情 */
 function viewKnowledge(id) {
     var kb = knowledgeBases.find(function(k) { return k.id === id; });
     if (!kb) return;
+    currentViewKbId = id;
     document.getElementById('kbViewTitle').textContent = '📄 ' + kb.name;
     var charCount = kb.charCount || (kb.fullContent ? kb.fullContent.length : 0);
     var fileType = kb.fileType || 'TXT';
@@ -503,9 +573,145 @@ function viewKnowledge(id) {
             }).join('') +
             '</div>';
     }
+    if (kb.hasSourceFile || kb.sourceFile) {
+        metaHtml += '<div style="margin-top:8px;"><span class="kb-meta-item">📁 已保存原始文件：' +
+            escapeHtml(kb.originalFileName || kb.name) + '</span></div>';
+    }
     document.getElementById('kbViewMeta').innerHTML = metaHtml;
     document.getElementById('kbViewContent').textContent = kb.fullContent || kb.contentPreview || '（无内容）';
+    var downloadBtn = document.getElementById('kbDownloadBtn');
+    var reextractBtn = document.getElementById('kbReextractBtn');
+    var isPdf = (kb.fileType || '').indexOf('PDF') === 0 ||
+        /\.pdf$/i.test(kb.originalFileName || kb.name || '');
+    if (kb.hasSourceFile || kb.sourceFile) {
+        downloadBtn.classList.remove('hidden');
+    } else {
+        downloadBtn.classList.add('hidden');
+    }
+    var user = getUser();
+    if (reextractBtn && user && user.role === 'teacher' && isPdf && (kb.hasSourceFile || kb.sourceFile)) {
+        reextractBtn.classList.remove('hidden');
+        reextractBtn.dataset.id = id;
+    } else if (reextractBtn) {
+        reextractBtn.classList.add('hidden');
+    }
     document.getElementById('kbViewModal').classList.remove('hidden');
+}
+
+function showKbProcessPanel(show) {
+    var panel = document.getElementById('kbProcessPanel');
+    if (!panel) return;
+    if (show) panel.classList.remove('hidden');
+    else panel.classList.add('hidden');
+}
+
+function updateKbProcessUI(status) {
+    var bar = document.getElementById('kbProcessBar');
+    var msg = document.getElementById('kbProcessMessage');
+    var detail = document.getElementById('kbProcessDetail');
+    var pct = Math.max(0, Math.min(100, status.percent || 0));
+    if (bar) bar.style.width = pct + '%';
+    if (msg) msg.textContent = status.message || '处理中…';
+    if (detail) {
+        if (status.currentPage && status.totalPages) {
+            detail.textContent = '第 ' + status.currentPage + ' / ' + status.totalPages + ' 页 · 已完成 ' + pct + '%';
+        } else {
+            detail.textContent = '已完成 ' + pct + '%';
+        }
+    }
+}
+
+function stopKbPoll() {
+    if (kbPollTimer) {
+        clearInterval(kbPollTimer);
+        kbPollTimer = null;
+    }
+}
+
+function setKbUploadBusy(busy) {
+    var uploadBtn = document.getElementById('uploadKbBtn');
+    var createBtn = document.getElementById('createKbBtn');
+    if (uploadBtn) uploadBtn.disabled = busy;
+    if (createBtn) createBtn.disabled = busy;
+}
+
+function pollKbProcess(kbId) {
+    return new Promise(function(resolve, reject) {
+        stopKbPoll();
+        showKbProcessPanel(true);
+        updateKbProcessUI({ percent: 0, message: '任务已提交，等待处理…' });
+
+        var token = getToken();
+        var pollOnce = function() {
+            fetch(API_BASE + '/knowledge/' + kbId + '/process-status', {
+                headers: token ? { Authorization: token } : {}
+            })
+                .then(function(res) {
+                    if (res.status === 401) {
+                        deleteCookie('user');
+                        window.location.href = 'login.html';
+                        throw new Error('未登录');
+                    }
+                    return res.json();
+                })
+                .then(function(status) {
+                    updateKbProcessUI(status);
+                    if (status.status === 'done') {
+                        stopKbPoll();
+                        showKbProcessPanel(false);
+                        resolve(status);
+                    } else if (status.status === 'error') {
+                        stopKbPoll();
+                        showKbProcessPanel(false);
+                        reject(new Error(status.message || '处理失败'));
+                    }
+                })
+                .catch(function(err) {
+                    stopKbPoll();
+                    showKbProcessPanel(false);
+                    reject(err);
+                });
+        };
+
+        pollOnce();
+        kbPollTimer = setInterval(pollOnce, 600);
+    });
+}
+
+async function reextractKnowledgePdf(id) {
+    setKbUploadBusy(true);
+    try {
+        var token = getToken();
+        var headers = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = token;
+        var res = await fetch(API_BASE + '/knowledge/' + id + '/reextract', {
+            method: 'POST',
+            headers: headers
+        });
+        var data = await res.json().catch(function() { return {}; });
+        if (!res.ok) {
+            throw new Error(data.error || '重新识别失败');
+        }
+        if (res.status === 202 || data.polling) {
+            await pollKbProcess(id);
+            await loadKnowledge();
+            var kb = knowledgeBases.find(function(k) { return k.id === id; });
+            if (kb && (kb.fullContent || '').indexOf('[系统提示]') === 0) {
+                showToast('仍未识别到文字，请检查 PDF 是否加密或过于模糊', 'error');
+            } else {
+                showToast('PDF 重新识别完成（约 ' + (kb ? kb.charCount : 0) + ' 字）', 'success');
+            }
+            viewKnowledge(id);
+            return;
+        }
+        await loadKnowledge();
+        showToast('重新提取完成', 'success');
+        viewKnowledge(id);
+    } catch (err) {
+        showToast('重新识别失败：' + err.message, 'error');
+    } finally {
+        setKbUploadBusy(false);
+    }
 }
 
 /* 打开知识库编辑模态框 */
@@ -592,8 +798,8 @@ async function createKbManual() {
 /* 上传知识库文件 */
 async function uploadKbFile(file) {
     var formData = new FormData();
-    formData.append('filename', encodeURIComponent(file.name));
-    formData.append('file', file);
+    formData.append('filename', file.name);
+    formData.append('file', file, file.name);
     var token = getToken();
     var headers = {};
     if (token) headers['Authorization'] = token;
@@ -602,11 +808,11 @@ async function uploadKbFile(file) {
         headers: headers,
         body: formData
     });
-    if (!res.ok) {
-        var data = await res.json().catch(function() { return {}; });
+    var data = await res.json().catch(function() { return {}; });
+    if (!res.ok && res.status !== 202) {
         throw new Error(data.error || '上传失败');
     }
-    return await res.json();
+    return { status: res.status, data: data };
 }
 
 /* ================================================================
@@ -665,8 +871,38 @@ async function sendChat(agentId, message) {
    页面初始化与事件绑定
    ================================================================ */
 
+function getTabFromUrl() {
+    var params = new URLSearchParams(window.location.search);
+    var tab = (params.get('tab') || '').toLowerCase();
+    if (!tab && window.location.hash) {
+        tab = window.location.hash.replace(/^#/, '').toLowerCase();
+    }
+    return tab;
+}
+
+function setTabUI(tab) {
+    document.querySelectorAll('.nav-item[data-tab]').forEach(function(n) { n.classList.remove('active'); });
+    var nav = document.querySelector('.nav-item[data-tab="' + tab + '"]');
+    if (nav) nav.classList.add('active');
+    var kbModal = document.getElementById('knowledgeModal');
+    if (!kbModal) return;
+    if (tab === 'knowledge') kbModal.classList.remove('hidden');
+    else kbModal.classList.add('hidden');
+}
+
+function switchToTab(tab) {
+    setTabUI(tab);
+    if (tab === 'knowledge') loadKnowledge();
+    else loadAgents();
+}
+
+function applyTabFromUrlSync() {
+    if (getTabFromUrl() === 'knowledge') setTabUI('knowledge');
+}
+
 /* 初始化主页面 */
 async function initPage() {
+    applyTabFromUrlSync();
     await checkLogin();
     loadUserInfo();
     await loadAgents();
@@ -702,20 +938,12 @@ async function initPage() {
         if (e.target === document.getElementById('confirmDeleteModal')) closeConfirmDeleteModal();
     });
 
-    /* 知识库工坊：关闭并切换导航到智能体 */
-    function switchToAgentsNav() {
-        document.querySelectorAll('.nav-item').forEach(function(n) { n.classList.remove('active'); });
-        var agentsNav = document.querySelector('.nav-item[data-tab="agents"]');
-        if (agentsNav) agentsNav.classList.add('active');
+    function closeKnowledgeModal() {
+        document.getElementById('knowledgeModal').classList.add('hidden');
+        switchToTab('agents');
     }
-    document.getElementById('closeKbModal').addEventListener('click', function() {
-        document.getElementById('knowledgeModal').classList.add('hidden');
-        switchToAgentsNav();
-    });
-    document.getElementById('closeKbBtn').addEventListener('click', function() {
-        document.getElementById('knowledgeModal').classList.add('hidden');
-        switchToAgentsNav();
-    });
+    document.getElementById('closeKbModal').addEventListener('click', closeKnowledgeModal);
+    document.getElementById('closeKbBtn').addEventListener('click', closeKnowledgeModal);
 
     /* 知识库搜索 */
     document.getElementById('kbSearchInput').addEventListener('input', function() {
@@ -730,19 +958,43 @@ async function initPage() {
         var file = e.target.files[0];
         if (!file) return;
         var ext = file.name.split('.').pop().toLowerCase();
-        if (['txt', 'md', 'csv', 'pdf', 'docx', 'doc'].indexOf(ext) === -1) {
-            showToast('仅支持 TXT、MD、CSV、PDF、DOCX 格式文件', 'error');
+        if (['txt', 'md', 'csv', 'pdf', 'docx'].indexOf(ext) === -1) {
+            showToast(ext === 'doc'
+                ? '不支持旧版 .doc，请另存为 .docx 后上传'
+                : '仅支持 TXT、MD、CSV、PDF、DOCX 格式文件', 'error');
             this.value = '';
             return;
         }
         try {
-            await uploadKbFile(file);
-            showToast('知识库上传成功', 'success');
-            await loadKnowledge();
+            setKbUploadBusy(true);
+            var result = await uploadKbFile(file);
+            var uploaded = result.data;
+
+            if (result.status === 202 || uploaded.polling) {
+                await pollKbProcess(uploaded.id);
+                await loadKnowledge();
+                var kb = knowledgeBases.find(function(k) { return k.id === uploaded.id; });
+                if (kb && (kb.fullContent || '').indexOf('[系统提示]') === 0) {
+                    showToast('文件已保存，但未能提取正文，可下载原文件', 'info');
+                } else if (kb && uploaded.extractMethod === 'ocr') {
+                    showToast('PDF OCR 完成（约 ' + (kb.charCount || 0) + ' 字）', 'success');
+                } else {
+                    showToast('知识库上传成功', 'success');
+                }
+            } else {
+                if (uploaded.fullContent && uploaded.fullContent.indexOf('[系统提示]') === 0) {
+                    showToast('文件已保存，但未能提取正文', 'info');
+                } else {
+                    showToast('知识库上传成功', 'success');
+                }
+                await loadKnowledge();
+            }
         } catch (err) {
-            showToast('上传失败：' + err.message, 'error');
+            showToast('上传失败：' + (err.message || '未知错误'), 'error');
+        } finally {
+            setKbUploadBusy(false);
+            this.value = '';
         }
-        this.value = '';
     });
 
     /* 知识库手动创建 */
@@ -770,6 +1022,13 @@ async function initPage() {
     });
     document.getElementById('closeKbViewBtn').addEventListener('click', function() {
         document.getElementById('kbViewModal').classList.add('hidden');
+    });
+    document.getElementById('kbDownloadBtn').addEventListener('click', function() {
+        if (currentViewKbId) downloadKnowledgeFile(currentViewKbId);
+    });
+    document.getElementById('kbReextractBtn').addEventListener('click', function() {
+        var id = this.dataset.id || currentViewKbId;
+        if (id) reextractKnowledgePdf(id);
     });
     document.getElementById('kbViewModal').addEventListener('click', function(e) {
         if (e.target === document.getElementById('kbViewModal')) {
@@ -811,18 +1070,15 @@ async function initPage() {
         document.getElementById('uploadKbBtn').style.display = 'none';
         document.getElementById('createKbBtn').style.display = 'none';
     }
+    var analyticsNav = document.getElementById('analyticsNav');
+    if (analyticsNav && user && user.role === 'teacher') {
+        analyticsNav.classList.remove('hidden');
+    }
 
     /* 侧边栏导航切换 */
-    document.querySelectorAll('.nav-item').forEach(function(item) {
+    document.querySelectorAll('.nav-item[data-tab]').forEach(function(item) {
         item.addEventListener('click', function() {
-            document.querySelectorAll('.nav-item').forEach(function(n) { n.classList.remove('active'); });
-            item.classList.add('active');
-            if (item.dataset.tab === 'knowledge') {
-                loadKnowledge();
-                document.getElementById('knowledgeModal').classList.remove('hidden');
-            } else if (item.dataset.tab === 'agents') {
-                loadAgents();
-            }
+            switchToTab(item.dataset.tab);
         });
     });
 }

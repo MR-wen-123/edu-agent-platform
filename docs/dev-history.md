@@ -8,8 +8,8 @@
 **开发周期**: 2026年5月  
 **核心功能**: 
 - 多AI模型支持（DeepSeek、豆包、智谱GLM、文心一言）
-- 智能体创建与管理
-- 知识库工坊（支持多文件格式）
+- 智能体创建与管理（卡片单行展示关联知识库）
+- 知识库工坊（多格式上传、扫描版 PDF OCR、原文件下载）
 - 语音交互功能（语音输入、发音纠错、朗读）
 - 学生/教师角色权限控制
 - 现代化登录界面
@@ -296,21 +296,67 @@
 
 ---
 
+### 阶段九：知识库增强与界面体验优化
+
+#### 25. 扫描版 PDF OCR 识别
+**用户请求**: 知识库支持扫描版 PDF，上传后能自动识别文字  
+**解决方案**: 
+- 新增 `lib/pdf-extract.js`：先 `pdf-parse` 提取文本层，字数不足时自动切换 Tesseract OCR（`pdfjs-dist` 渲染页面 + `tesseract.js`）
+- 新增 `lib/kb-pdf-process.js`、`lib/ocr-progress.js`：统一处理进度与结果文案
+- PDF 上传改为异步处理（202 + 轮询 `GET /api/knowledge/:id/process-status`），前端展示进度条
+- 支持 `POST /api/knowledge/:id/reextract` 重新识别；查看弹窗提供「重新识别 PDF」按钮
+- 原始文件持久化至 `data/knowledge-files/`，支持 `GET /api/knowledge/:id/download` 下载
+- 环境变量：`PDF_OCR_ENABLED`、`PDF_OCR_MAX_PAGES`、`PDF_MIN_TEXT_CHARS`（见 `.env.example`）
+
+**相关文件**:
+- [lib/pdf-extract.js](file:///d:/lei/edu-agent-platform/lib/pdf-extract.js) - PDF 文本提取与 OCR
+- [lib/kb-pdf-process.js](file:///d:/lei/edu-agent-platform/lib/kb-pdf-process.js) - 知识库 PDF 处理封装
+- [server.js](file:///d:/lei/edu-agent-platform/server.js) - 上传、轮询、重识别、下载 API
+- [public/js/app.js](file:///d:/lei/edu-agent-platform/public/js/app.js) - 上传轮询与进度 UI
+
+#### 26. 知识库工坊界面优化
+**用户请求**: 折叠文件上传说明的显示，优化滚动条的显示  
+**解决方案**: 
+- 文件上传说明改为 `<details>` 折叠面板，默认收起，点击展开/收起
+- 消除知识库弹窗双重滚动：仅列表区域（`kb-grid`）滚动，工具栏与说明固定
+- 统一细滚动条样式（6px 圆角），应用于知识库列表、内容查看、智能体关联知识库多选区
+
+**相关文件**:
+- [public/index.html](file:///d:/lei/edu-agent-platform/public/index.html) - 折叠说明结构
+- [public/css/styles.css](file:///d:/lei/edu-agent-platform/public/css/styles.css) - 布局与滚动条样式
+
+#### 27. 智能体卡片关联知识库紧凑展示
+**用户请求**: 智能体卡片关联文件占太多空间，希望单行显示文件名开头并折叠其余  
+**解决方案**: 
+- 新增 `buildAgentKbLineHtml()`：最多展示 2 个文件名前缀（各 10 字），其余折叠为 `+N`
+- 单行 `ellipsis` 布局，悬停 `title` 显示完整文件名列表
+
+**相关文件**:
+- [public/js/app.js](file:///d:/lei/edu-agent-platform/public/js/app.js) - 卡片关联知识库渲染
+- [public/css/styles.css](file:///d:/lei/edu-agent-platform/public/css/styles.css) - `.agent-kb-line` 样式
+
+---
+
 ## 📁 项目文件结构
 
 ```
 edu-agent-platform/
 ├── server.js                    # 后端服务主文件
 ├── .env                         # 环境变量配置
+├── .env.example                 # 环境变量模板（含 PDF OCR 配置）
 ├── package.json                 # 依赖配置
 ├── README.md                    # 项目说明
+├── lib/                         # 后端功能模块
+│   ├── pdf-extract.js           # PDF 文本提取与 OCR
+│   ├── kb-pdf-process.js        # 知识库 PDF 处理封装
+│   └── ocr-progress.js          # OCR 进度状态
 ├── docs/                        # 项目文档
 │   └── dev-history.md           # 开发历史记录
 ├── public/                      # 前端静态资源
 │   ├── favicon.svg              # 网站图标
-│   ├── chat.html                # 聊天界面（55行）
-│   ├── index.html               # 智能体管理首页（252行）
-│   ├── login.html               # 登录界面（69行）
+│   ├── chat.html                # 聊天界面
+│   ├── index.html               # 智能体管理首页
+│   ├── login.html               # 登录界面
 │   ├── css/
 │   │   ├── chat.css             # 对话页面样式
 │   │   ├── login.css            # 登录页面样式
@@ -322,6 +368,7 @@ edu-agent-platform/
 ├── data/                        # 数据存储
 │   ├── agents.json              # 智能体数据
 │   ├── knowledge.json           # 知识库数据
+│   ├── knowledge-files/         # 知识库原始上传文件
 │   └── agent-icons.json         # 智能体图标映射
 └── uploads/                     # 文件上传临时目录
 ```
@@ -352,6 +399,10 @@ edu-agent-platform/
 | 网站图标 | ✅ | SVG矢量Favicon |
 | 代码结构优化 | ✅ | CSS/JS独立文件，中文注释 |
 | 按钮图标化 | ✅ | 操作按钮添加图标和颜色区分 |
+| PDF OCR 识别 | ✅ | 扫描版 PDF 自动 OCR，进度轮询与重识别 |
+| 原始文件存储 | ✅ | 上传文件保存至 data/knowledge-files/ 可下载 |
+| 知识库 UI 优化 | ✅ | 上传说明折叠、单区域滚动、细滚动条 |
+| 卡片关联展示 | ✅ | 智能体卡片单行展示关联知识库（截断 +N） |
 
 ---
 
@@ -362,7 +413,7 @@ edu-agent-platform/
 - **数据库**: JSON文件存储
 - **AI模型**: DeepSeek、豆包、智谱GLM、文心一言
 - **语音处理**: Web Speech API
-- **文件解析**: pdf-parse、mammoth
+- **文件解析**: pdf-parse、mammoth、pdfjs-dist、tesseract.js
 - **样式**: CSS3（动画、渐变、响应式）
 
 ---
@@ -385,6 +436,76 @@ npm start
 
 ---
 
+### 阶段十：学生注册系统
+
+#### 28. 学生注册页面
+**用户请求**: 增加学生注册账号页面  
+**解决方案**: 
+- 创建 public/register.html 注册页面，复用 login.css 样式
+- 注册字段：用户名（3-20字符）、邮箱（选填）、密码（至少6位）、确认密码
+- 前端表单实时校验（长度、一致性、条款同意）
+- 创建 public/js/register.js 注册交互逻辑
+- 模态弹窗展示《服务条款》和《隐私政策》，ESC键关闭
+- 注册成功后自动跳转到登录页面
+- 登录页面底部添加"立即注册"链接
+
+**相关文件**:
+- [public/register.html](file:///d:/lei/edu-agent-platform/public/register.html) - 注册页面
+- [public/js/register.js](file:///d:/lei/edu-agent-platform/public/js/register.js) - 注册逻辑
+- [public/login.html](file:///d:/lei/edu-agent-platform/public/login.html) - 添加注册链接
+- [public/css/login.css](file:///d:/lei/edu-agent-platform/public/css/login.css) - 添加模态框样式
+
+#### 29. 用户账号持久化存储
+**用户请求**: 学生注册的账号保存到文件中，每次登录都要进行校验  
+**解决方案**: 
+- 新增 data/users.json 用户数据存储文件
+- 默认预设三个初始用户（teacher/student/admin）
+- 改写 server.js 中所有用户认证相关代码：
+  - 引入 `getUsers()` 函数统一从文件读取用户列表
+  - 注册 API（POST /api/register）将新用户写入文件
+  - 登录 API（POST /api/login）从文件读取用户数据校验
+  - Token 验证中间件（verifyToken）从文件读取用户数据验证
+  - 用户信息 API（GET /api/user）从文件读取用户数据
+- 新增 defaultUsers 数组用于首次初始化
+
+**相关文件**:
+- [server.js](file:///d:/lei/edu-agent-platform/server.js) - 用户认证逻辑全面改写
+- [data/users.json](file:///d:/lei/edu-agent-platform/data/users.json) - 用户数据存储文件
+
+#### 30. 项目创新点分析
+**用户请求**: 分析成果创新点、问题及改进思路  
+**解决方案**: 
+- 全面分析项目架构特点与创新功能
+- 梳理开发过程中遇到的关键问题及解决方案
+- 制定短期/中期/长期改进规划
+- 输出为 Word 文档（docs/innovation-analysis.docx）供评审参考
+
+**相关文件**:
+- [docs/innovation-analysis.docx](file:///d:/lei/edu-agent-platform/docs/innovation-analysis.docx) - 创新点分析文档
+
+---
+
+## 🤖 部署方案
+
+### Render 免费部署
+
+1. 推送代码到 GitHub/Gitee 仓库
+2. Render 选择仓库，配置 Node.js Web Service
+3. 设置环境变量（所有模型 API 密钥）
+4. 挂载持久磁盘（data 目录）
+5. 自动部署，获得 https 域名
+
+### 详细配置
+
+| 配置项 | 值 |
+|--------|-----|
+| Runtime | Node.js |
+| Build Command | npm install |
+| Start Command | npm start |
+| Disk Mount | /opt/render/project/src/data → 1GB |
+
+---
+
 **最后更新**: 2026年5月16日  
-**版本**: v1.2.0  
-**更新内容**: 侧边栏智能体切换、语音回听、代码结构优化、文件命名规范化
+**版本**: v1.4.0  
+**更新内容**: 学生注册系统、用户账号持久化存储、项目创新点分析、Render 部署方案

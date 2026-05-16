@@ -12,15 +12,28 @@
 <div class="app-container">
     <div class="sidebar">
         <div class="logo-area">
-            <div style="font-size: 2.5rem; margin-bottom: 10px;">🧠</div>
+            <div class="logo-icon" style="font-size: 2.5rem; margin-bottom: 10px;">🧠</div>
             <h1>智教未来</h1>
-            <p>教育智能体平台</p>
+            <p class="sidebar-tagline">教育智能体平台</p>
         </div>
         <div class="nav-menu">
-            <div class="nav-item active" data-tab="agents">🤖 智能体中心</div>
-            <div class="nav-item" data-tab="knowledge">📚 知识库工坊</div>
+            <div class="nav-item active" data-tab="agents"><span class="nav-emoji" aria-hidden="true">🤖</span><span class="nav-label">智能体中心</span></div>
+            <div class="nav-item" data-tab="knowledge"><span class="nav-emoji" aria-hidden="true">📚</span><span class="nav-label">知识库工坊</span></div>
+            <a class="nav-item nav-link hidden" id="analyticsNav" href="analytics.html"><span class="nav-emoji" aria-hidden="true">📊</span><span class="nav-label">学情分析</span></a>
         </div>
-        <div style="color: #94a3b8; font-size: 0.8rem; text-align: center;">
+        <script>
+        (function () {
+            var params = new URLSearchParams(location.search);
+            var tab = (params.get('tab') || '').toLowerCase();
+            if (!tab && location.hash) tab = location.hash.replace(/^#/, '').toLowerCase();
+            if (tab !== 'knowledge') return;
+            var agentsNav = document.querySelector('.nav-item[data-tab="agents"]');
+            var kbNav = document.querySelector('.nav-item[data-tab="knowledge"]');
+            if (agentsNav) agentsNav.classList.remove('active');
+            if (kbNav) kbNav.classList.add('active');
+        })();
+        </script>
+        <div class="sidebar-footer">
             💻 国产模型栈<br>DeepSeek · 豆包 · 智谱 · 文心
         </div>
     </div>
@@ -88,7 +101,7 @@
             </div>
             <div class="form-group">
                 <label>📚 关联知识库 <span style="font-weight:normal;color:#718096;font-size:0.85em;">（选择后，AI回答时会参考这些知识）</span></label>
-                <div id="agentKbList" style="max-height:150px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:8px;background:#fafbfc;"></div>
+                <div id="agentKbList" class="kb-scroll" style="max-height:150px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:8px;background:#fafbfc;"></div>
             </div>
             <div class="form-group coop-row">
                 <label style="display:flex;align-items:center;gap:12px;">
@@ -117,22 +130,22 @@
 
 <!-- 知识库工坊模态框 -->
 <div class="modal-overlay hidden" id="knowledgeModal">
-    <div class="modal" style="max-width:720px;">
+    <div class="modal kb-modal" style="max-width:720px;">
         <div class="modal-header">
             <span>📚 知识库工坊</span>
             <span style="cursor:pointer" id="closeKbModal">✕</span>
         </div>
         <div class="modal-content">
-            <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:0.9em;">
-                <div style="font-weight:600;color:#0369a1;margin-bottom:4px;">📄 文件上传说明</div>
-                <div style="color:#0284c7;line-height:1.5;">
-                    <span style="display:inline-block;margin-right:8px;"><b>支持格式：</b>.txt, .md, .csv, .pdf, .docx</span>
-                    <br>
-                    <span style="display:inline-block;margin-right:8px;"><b>注意：</b>Word文档请使用 .docx 格式（2007及以上版本），不支持旧版 .doc 格式</span>
-                    <br>
-                    <span><b>提示：</b>如果文档格式不支持，可以直接复制文本内容使用「手动创建」</span>
+            <details class="kb-upload-hint">
+                <summary>📄 文件上传说明</summary>
+                <div class="kb-upload-hint-body">
+                    <p><b>支持格式：</b>.txt, .md, .csv, .pdf, .docx</p>
+                    <p><b>注意：</b>Word 文档请使用 .docx 格式（2007 及以上），不支持旧版 .doc</p>
+                    <p><b>提示：</b>格式不支持时，可复制文本后使用「手动创建」</p>
+                    <p><b>文件保存：</b>原始文档保存在 <code>data/knowledge-files/</code>，可在查看知识库时下载</p>
+                    <p><b>PDF 说明：</b>扫描版 PDF 将自动 OCR（默认前 20 页，约 1～3 分钟）；失败可在查看时点击「重新识别 PDF」</p>
                 </div>
-            </div>
+            </details>
             <div class="kb-toolbar" id="kbToolbar">
                 <input type="text" class="kb-search" id="kbSearchInput" placeholder="🔍 搜索知识库...">
                 <button class="btn-blue" id="uploadKbBtn">📤 上传文档</button>
@@ -141,6 +154,13 @@
             </div>
             <div class="kb-stats" id="kbStats"></div>
             <div class="kb-grid" id="kbGrid"></div>
+        </div>
+        <div class="kb-process-panel hidden" id="kbProcessPanel">
+            <div class="kb-process-message" id="kbProcessMessage">正在处理…</div>
+            <div class="kb-progress-track">
+                <div class="kb-progress-bar" id="kbProcessBar"></div>
+            </div>
+            <div class="kb-process-detail" id="kbProcessDetail"></div>
         </div>
         <div class="modal-footer">
             <button class="btn-secondary" id="closeKbBtn">关闭</button>
@@ -160,6 +180,8 @@
             <div class="kb-content-view" id="kbViewContent"></div>
         </div>
         <div class="modal-footer">
+            <button class="btn-green hidden" id="kbReextractBtn">🔄 重新识别 PDF</button>
+            <button class="btn-blue hidden" id="kbDownloadBtn">📥 下载原始文件</button>
             <button class="btn-secondary" id="closeKbViewBtn">关闭</button>
         </div>
     </div>
@@ -247,6 +269,16 @@
     </div>
 </div>
 
+<script>
+(function () {
+    var params = new URLSearchParams(location.search);
+    var tab = (params.get('tab') || '').toLowerCase();
+    if (!tab && location.hash) tab = location.hash.replace(/^#/, '').toLowerCase();
+    if (tab !== 'knowledge') return;
+    var kbModal = document.getElementById('knowledgeModal');
+    if (kbModal) kbModal.classList.remove('hidden');
+})();
+</script>
 <script src="js/app.js"></script>
 </body>
 </html>

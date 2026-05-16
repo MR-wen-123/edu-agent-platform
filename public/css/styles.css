@@ -39,9 +39,45 @@ body {
     cursor: pointer;
     margin-bottom: 8px;
     transition: 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.nav-emoji {
+    flex-shrink: 0;
+    font-size: 1.1rem;
+    line-height: 1;
+}
+
+.nav-label {
+    line-height: 1.3;
+}
+
+.sidebar-footer {
+    color: #94a3b8;
+    font-size: 0.8rem;
+    text-align: center;
+    line-height: 1.5;
+}
+
+.sidebar-tagline {
+    font-size: 0.8rem;
+    color: #94a3b8;
+    margin-top: 5px;
 }
 .nav-item.active { background: #1e6f5c; }
 .nav-item:hover { background: #334155; }
+
+.nav-menu a.nav-item.nav-link {
+    display: flex;
+    text-decoration: none;
+    color: inherit;
+}
+
+.nav-menu a.nav-item.nav-link.hidden {
+    display: none;
+}
 
 /* 主内容区 */
 .main-content { flex: 1; display: flex; flex-direction: column; }
@@ -185,6 +221,34 @@ body {
     margin-right: 8px;
 }
 
+.agent-kb-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 0.75rem;
+    line-height: 1.4;
+}
+
+.agent-kb-label {
+    flex-shrink: 0;
+    color: #64748b;
+}
+
+.agent-kb-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: #4a5568;
+    background: #edf2f7;
+    padding: 3px 8px;
+    border-radius: 6px;
+}
+
 /* 卡片操作按钮 */
 .card-actions { display: flex; gap: 8px; margin-top: 16px; }
 .icon-btn {
@@ -319,6 +383,123 @@ body {
    知识库工坊样式
    ================================================================ */
 
+.kb-modal {
+    display: flex;
+    flex-direction: column;
+    max-height: 90vh;
+}
+
+.kb-modal .modal-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.kb-upload-hint {
+    flex-shrink: 0;
+    background: #f0f9ff;
+    border: 1px solid #bae6fd;
+    border-radius: 8px;
+    margin-bottom: 12px;
+    font-size: 0.9em;
+}
+
+.kb-upload-hint summary {
+    padding: 10px 14px;
+    font-weight: 600;
+    color: #0369a1;
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    user-select: none;
+}
+
+.kb-upload-hint summary::-webkit-details-marker {
+    display: none;
+}
+
+.kb-upload-hint summary::after {
+    content: '展开 ▾';
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: #0284c7;
+    flex-shrink: 0;
+}
+
+.kb-upload-hint[open] summary::after {
+    content: '收起 ▴';
+}
+
+.kb-upload-hint-body {
+    padding: 0 14px 12px;
+    color: #0284c7;
+    line-height: 1.55;
+}
+
+.kb-upload-hint-body p {
+    margin: 0 0 6px;
+}
+
+.kb-upload-hint-body p:last-child {
+    margin-bottom: 0;
+}
+
+.kb-upload-hint-body code {
+    font-size: 0.88em;
+    background: rgba(255, 255, 255, 0.65);
+    padding: 1px 4px;
+    border-radius: 4px;
+}
+
+.kb-modal .kb-toolbar,
+.kb-modal .kb-stats {
+    flex-shrink: 0;
+}
+
+.kb-process-panel {
+    padding: 12px 24px 14px;
+    background: linear-gradient(180deg, #f0fdf4 0%, #ecfdf5 100%);
+    border-top: 1px solid #bbf7d0;
+    flex-shrink: 0;
+}
+
+.kb-process-panel.hidden {
+    display: none;
+}
+
+.kb-process-message {
+    font-size: 0.9rem;
+    color: #166534;
+    font-weight: 600;
+}
+
+.kb-progress-track {
+    height: 10px;
+    background: #dcfce7;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 10px 0 6px;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.kb-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #16a34a, #4ade80);
+    border-radius: 999px;
+    transition: width 0.35s ease;
+}
+
+.kb-process-detail {
+    font-size: 0.8rem;
+    color: #64748b;
+}
+
 /* 工具栏 */
 .kb-toolbar {
     display: flex;
@@ -351,9 +532,50 @@ body {
     display: grid;
     grid-template-columns: 1fr;
     gap: 14px;
-    max-height: 55vh;
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
-    padding-right: 4px;
+    padding-right: 6px;
+}
+
+/* 知识库区域滚动条 */
+.kb-scroll,
+.kb-modal .kb-grid,
+.kb-content-view,
+#agentKbList {
+    scrollbar-width: thin;
+    scrollbar-color: #94a3b8 #f1f5f9;
+}
+
+.kb-scroll::-webkit-scrollbar,
+.kb-modal .kb-grid::-webkit-scrollbar,
+.kb-content-view::-webkit-scrollbar,
+#agentKbList::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+.kb-scroll::-webkit-scrollbar-track,
+.kb-modal .kb-grid::-webkit-scrollbar-track,
+.kb-content-view::-webkit-scrollbar-track,
+#agentKbList::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 999px;
+}
+
+.kb-scroll::-webkit-scrollbar-thumb,
+.kb-modal .kb-grid::-webkit-scrollbar-thumb,
+.kb-content-view::-webkit-scrollbar-thumb,
+#agentKbList::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 999px;
+}
+
+.kb-scroll::-webkit-scrollbar-thumb:hover,
+.kb-modal .kb-grid::-webkit-scrollbar-thumb:hover,
+.kb-content-view::-webkit-scrollbar-thumb:hover,
+#agentKbList::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
 }
 
 /* 知识库卡片 */
@@ -493,15 +715,47 @@ body {
 /* ================================================================
    响应式布局（小屏幕适配）
    ================================================================ */
-@media (max-width: 780px) {
+@media (max-width: 1100px) {
     .sidebar {
-        width: 90px;
+        width: 88px;
         padding: 20px 10px;
     }
-    .logo-area p,
-    .nav-item span { display: none; }
-    .logo-area h1 { font-size: 0; }
-    .logo-icon { margin: 0 auto; }
-    .nav-item { justify-content: center; }
+
+    .sidebar-tagline,
+    .sidebar-footer,
+    .nav-label {
+        display: none;
+    }
+
+    .logo-area {
+        margin-bottom: 20px;
+        text-align: center;
+    }
+
+    .logo-area h1 {
+        font-size: 0;
+        line-height: 0;
+        height: 0;
+        margin: 0;
+        overflow: hidden;
+    }
+
+    .logo-icon {
+        margin: 0 auto 0;
+        font-size: 2rem !important;
+    }
+
+    .nav-item {
+        justify-content: center;
+        padding: 12px 8px;
+        gap: 0;
+    }
+
+    .nav-emoji {
+        font-size: 1.35rem;
+    }
+}
+
+@media (max-width: 780px) {
     .main-content { padding: 20px; }
 }

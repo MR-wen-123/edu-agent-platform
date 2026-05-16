@@ -10,7 +10,9 @@
 
 侧边栏智能体切换：对话页面左侧提供智能体列表侧边栏，支持一键切换不同智能体，无需关闭当前对话窗口。
 
-知识库管理：支持上传 TXT、MD、CSV、PDF、DOCX 格式文档，自动解析并构建检索增强内容（RAG），提升回答准确性。知识库支持关联智能体，AI 回答时优先参考关联的知识库内容。
+知识库管理：支持上传 TXT、MD、CSV、PDF、DOCX 格式文档，自动解析并构建检索增强内容（RAG），提升回答准确性。扫描版 PDF 在文本层过少时自动 OCR（默认前 20 页，可配置），上传过程显示进度条，失败可在查看时「重新识别 PDF」。原始文件保存在 data/knowledge-files/，支持下载。知识库支持关联智能体，AI 回答时优先参考关联的知识库内容。
+
+智能体卡片关联展示：首页智能体卡片以单行紧凑展示已关联的知识库文件名（最多 2 个前缀 +「+N」），悬停可查看完整列表，避免多标签占满卡片高度。
 
 独立对话测试：每个智能体拥有独立的对话窗口，支持 Markdown 渲染、对话历史记忆（上下文学习）。
 
@@ -20,9 +22,11 @@
 
 自动播报：每条 AI 回复默认自动朗读（开），可通过顶部开关一键关闭。
 
-数据持久化：智能体、知识库、图标映射数据存储于本地 JSON 文件，便于备份与迁移。
+学生自助注册：学生可通过注册页面自行创建账号（用户名、密码验证），账号数据持久化存储到 data/users.json，登录时从文件读取校验。
 
-用户认证：支持教师/学生双角色登录，教师管理智能体和知识库，学生通过对话页使用智能体。
+数据持久化：智能体、知识库、用户账号、图标映射数据存储于本地 JSON 文件，便于备份与迁移。
+
+用户认证：支持教师/学生双角色登录，教师管理智能体和知识库，学生通过对话页使用智能体。支持学生自助注册 + 账号校验。
 
 无代码/低代码设计：教师通过表单即可完成智能体开发，无需编写任何代码。
 
@@ -37,7 +41,7 @@
 
 大模型接入：RESTful API（支持 OpenAI 兼容格式）
 
-文档解析：pdf-parse（PDF）、mammoth（DOCX）
+文档解析：pdf-parse（PDF 文本层）、pdfjs-dist + tesseract.js（扫描版 OCR）、mammoth（DOCX）
 
 环境要求
 Node.js >= 16.x
@@ -77,6 +81,13 @@ npm 或 yarn
 登录
 访问首页后，在登录页面选择身份（教师 / 学生），输入用户名和密码完成登录。教师登录后进入管理后台，学生登录后进入对话页面。
 
+默认账号：
+- 教师：teacher / 123456
+- 学生：student / 123456
+
+学生注册
+没有账号的学生可点击登录页面的「立即注册」链接，填写用户名、密码等信息完成自助注册。注册成功后自动跳转登录页面，即可使用新账号登录。所有注册账号在服务器重启后不会丢失。
+
 创建智能体（教师）
 点击右上角「创建智能体」按钮。
 
@@ -109,11 +120,15 @@ AI 回复朗读：每条 AI 回复下方有「朗读」按钮，点击播放语�
 知识库管理（教师）
 点击侧边栏「知识库工坊」进入知识库管理页面。
 
-上传文档：支持 TXT（UTF-8 编码）、MD、CSV、PDF、DOCX 格式文件。PDF 和 DOCX 文档将自动解析为纯文本。
+上传说明：顶部「文件上传说明」默认折叠，点击可展开查看格式、DOCX 要求、PDF OCR 说明等。
+
+上传文档：支持 TXT（UTF-8 编码）、MD、CSV、PDF、DOCX 格式文件。PDF、DOCX 自动解析为纯文本；扫描版 PDF 在正文过少时后台 OCR（约 1～3 分钟），底部显示处理进度。
+
+原始文件：上传文件保存在 data/knowledge-files/，在知识库详情中可「下载原始文件」。
 
 手动创建：也可手动输入文本内容创建知识库。
 
-关联智能体：创建 / 编辑智能体时，可勾选需要关联的知识库。知识库管理页面会显示每个知识库关联了哪些智能体。
+关联智能体：创建 / 编辑智能体时，可勾选需要关联的知识库。知识库管理页面会显示每个知识库关联了哪些智能体；智能体卡片上以单行显示关联文件名摘要。
 
 知识库作用：关联后，AI 回答时会自动将知识库内容注入上下文，提升回答的准确性和针对性。
 
@@ -149,13 +164,18 @@ WENXIN_API_URL    文心一言 API 地址       https://aip.baidubce.com/rpc/2.0
 WENXIN_API_KEY    文心一言 API 密钥       xxxx
 WENXIN_MODEL      文心一言模型名          ernie-4.0-8k
 PORT              服务端口                3000（默认）
+PDF_OCR_ENABLED   是否启用扫描版 OCR      true（设 false 关闭）
+PDF_OCR_MAX_PAGES PDF OCR 最大页数        20（默认）
+PDF_MIN_TEXT_CHARS 触发 OCR 的最小正文字数 80（默认）
 
-注意：豆包和文心的 API 地址可能因服务商更新而变化，请以官方文档为准。
+注意：豆包和文心的 API 地址可能因服务商更新而变化，请以官方文档为准。PDF OCR 首次运行需加载 Tesseract 语言包，耗时较长属正常现象。
 
 数据存储
 智能体数据：data/agents.json
 
 知识库数据：data/knowledge.json（含完整文本内容）
+
+知识库原始文件：data/knowledge-files/（上传的 PDF、DOCX 等原文件）
 
 图标映射：data/agent-icons.json（智能体 ID → emoji 图标）
 
@@ -175,9 +195,12 @@ PORT              服务端口                3000（默认）
    浏览器需支持 SpeechRecognition API，并确保已授予麦克风权限。
 
 5. PDF / DOCX 上传后内容为空？
-   请确认文件未被加密或损坏，文件大小不超过 50MB。
+   请确认文件未被加密或损坏，文件大小不超过 50MB。扫描版 PDF 请等待 OCR 完成；若仍失败，在查看知识库时点击「重新识别 PDF」，或改用手动创建粘贴文本。
 
-6. 如何更换或添加新的国产模型？
+6. PDF OCR 很慢或一直处理中？
+   首次 OCR 需加载引擎，页数多时会较久；可在 .env 中调小 PDF_OCR_MAX_PAGES，或设置 PDF_OCR_ENABLED=false 仅使用文本层提取。
+
+7. 如何更换或添加新的国产模型？
    在 server.js 的 modelConfig 对象中增加新模型的配置（URL、Key、Model），并同步更新 .env 和前端智能体创建界面的 baseModel 下拉选项。
 
 项目结构
@@ -185,25 +208,39 @@ edu-agent-platform/
 ├── server.js                    # 后端主程序
 ├── package.json                 # 依赖配置
 ├── .env                         # 环境变量配置
+├── .env.example                 # 环境变量模板
+├── .gitignore                   # Git 忽略规则
 ├── README.md                    # 项目说明
+├── lib/                         # 后端功能模块
+│   ├── pdf-extract.js           # PDF 文本提取与 OCR
+│   ├── kb-pdf-process.js        # 知识库 PDF 处理
+│   ├── ocr-progress.js          # OCR 进度状态
+│   ├── agent-prompt.js          # 四层提示词工程
+│   └── learning-analytics.js    # 学情分析引擎
 ├── docs/                        # 项目文档
-│   └── dev-history.md           # 开发历史记录
+│   ├── dev-history.md           # 开发历史记录
+│   └── innovation-analysis.docx # 创新点分析文档
 ├── public/                      # 前端静态文件
 │   ├── favicon.svg              # 网站图标
-│   ├── chat.html                # 学生对话页面（55行）
-│   ├── index.html               # 教师管理后台（252行）
-│   ├── login.html               # 登录页面（69行）
+│   ├── chat.html                # 学生对话页面
+│   ├── index.html               # 教师管理后台
+│   ├── login.html               # 登录页面
+│   ├── register.html            # 学生注册页面
 │   ├── css/
 │   │   ├── chat.css             # 对话页面样式
-│   │   ├── login.css            # 登录页面样式
+│   │   ├── login.css            # 登录/注册页面样式
 │   │   └── styles.css           # 管理后台样式
 │   └── js/
 │       ├── app.js               # 管理后台逻辑
 │       ├── chat.js              # 对话交互逻辑
-│       └── login.js             # 登录认证逻辑
+│       ├── login.js             # 登录认证逻辑
+│       └── register.js          # 注册交互逻辑
 ├── data/                        # 数据存储（自动创建）
 │   ├── agents.json              # 智能体数据
 │   ├── knowledge.json           # 知识库数据
+│   ├── users.json               # 用户账号数据
+│   ├── learning-events.json     # 学情事件日志
+│   ├── knowledge-files/         # 知识库原始上传文件
 │   └── agent-icons.json         # 智能体图标映射
 └── uploads/                     # 文件上传临时目录
 

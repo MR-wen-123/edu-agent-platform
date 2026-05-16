@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学情分析 | 智教未来</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/analytics.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body class="analytics-page">
+<div class="toast-container" id="toastContainer"></div>
+<div id="studentRowTooltip" class="student-row-tooltip hidden" role="tooltip" aria-hidden="true"></div>
+<div class="app-container">
+    <aside class="sidebar">
+        <div class="logo-area">
+            <div class="logo-icon">🧠</div>
+            <h1>智教未来</h1>
+            <p class="sidebar-tagline">教育智能体平台</p>
+        </div>
+        <nav class="nav-menu">
+            <a class="nav-item nav-link" href="index.html"><span class="nav-emoji" aria-hidden="true">🤖</span><span class="nav-label">智能体中心</span></a>
+            <a class="nav-item nav-link" href="index.html?tab=knowledge"><span class="nav-emoji" aria-hidden="true">📚</span><span class="nav-label">知识库工坊</span></a>
+            <div class="nav-item active"><span class="nav-emoji" aria-hidden="true">📊</span><span class="nav-label">学情分析</span></div>
+        </nav>
+        <div class="sidebar-footer">
+            💻 国产模型栈<br>DeepSeek · 豆包 · 智谱 · 文心
+        </div>
+    </aside>
+
+    <main class="main-content analytics-main">
+        <header class="header-bar analytics-header">
+            <div class="page-title">
+                <h2>📊 学情分析中心</h2>
+                <p class="page-subtitle">学情概况、学习趋势、热情与时长 · 支持全表浏览与批量统计</p>
+            </div>
+            <div class="header-right">
+                <div class="user-info">
+                    <div class="user-avatar">👤</div>
+                    <div>
+                        <div id="userName">—</div>
+                        <div id="userRole" class="role-badge teacher">教师</div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <div class="analytics-body">
+            <div class="analytics-toolbar">
+                <div class="toolbar-left">
+                    <div class="view-tabs" role="tablist">
+                        <button type="button" class="view-tab active" data-view="overview">📈 数据概览</button>
+                        <button type="button" class="view-tab" data-view="table">📋 学生全表</button>
+                    </div>
+                    <input type="search" class="analytics-search" id="studentSearch" placeholder="搜索学生姓名 / 账号…" autocomplete="off">
+                    <select id="daysSelect" class="analytics-select" aria-label="统计天数">
+                        <option value="7">近 7 天</option>
+                        <option value="14" selected>近 14 天</option>
+                        <option value="30">近 30 天</option>
+                    </select>
+                </div>
+                <div class="toolbar-right">
+                    <button type="button" class="btn-secondary" id="batchStatsBtn" disabled>批量统计 (<span id="selectedCount">0</span>)</button>
+                    <button type="button" class="btn-secondary" id="exportExcelBtn" title="导出当前列表或已选学生">导出 Excel</button>
+                    <button type="button" class="btn-blue" id="refreshBtn">刷新</button>
+                </div>
+            </div>
+
+            <!-- 数据概览 -->
+            <section id="viewOverview" class="view-panel">
+                <div class="analytics-summary" id="summaryCards"></div>
+                <div class="analytics-charts-row">
+                    <div class="chart-card chart-situation">
+                        <h3>学情分布</h3>
+                        <p class="chart-hint">按学习热情分级</p>
+                        <div class="chart-canvas-wrap chart-canvas-sm"><canvas id="situationChart"></canvas></div>
+                    </div>
+                    <div class="chart-card chart-card-wide">
+                        <h3>班级学习趋势</h3>
+                        <p class="chart-hint">对话次数与学习时长（分钟）</p>
+                        <div class="chart-canvas-wrap"><canvas id="classTrendChart"></canvas></div>
+                    </div>
+                </div>
+                <div class="overview-split">
+                    <div class="panel-card student-panel-compact">
+                        <div class="panel-header">
+                            <h3>学生快览</h3>
+                            <button type="button" class="btn-link" id="gotoTableBtn">查看完整表格 →</button>
+                        </div>
+                        <div class="student-table-wrap">
+                            <table class="student-table student-table-compact">
+                                <thead>
+                                    <tr>
+                                        <th></th>
+                                        <th>学生</th>
+                                        <th>学情</th>
+                                        <th>热情</th>
+                                        <th>时长</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="studentTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="panel-card detail-panel" id="detailPanel">
+                        <div class="detail-empty" id="detailEmpty">
+                            <p class="detail-empty-icon">👈</p>
+                            <p>点击学生查看详情</p>
+                        </div>
+                        <div class="detail-content hidden" id="detailContent"></div>
+                        <div class="detail-content hidden" id="batchContent"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 学生全表 -->
+            <section id="viewTable" class="view-panel hidden">
+                <div class="panel-card table-panel-full">
+                    <div class="panel-header">
+                        <div>
+                            <h3>学生学情全表</h3>
+                            <p class="panel-desc">共 <span id="tableStudentCount">0</span> 人 · 分页浏览 · 悬浮查看详情 · 支持搜索与导出</p>
+                        </div>
+                    </div>
+                    <div class="datatable-wrap">
+                        <table class="datatable" id="fullStudentTable">
+                            <thead>
+                                <tr>
+                                    <th class="col-check">
+                                        <input type="checkbox" id="selectAllStudentsTable" title="全选当前列表" aria-label="全选当前列表">
+                                    </th>
+                                    <th class="col-num" data-sort="index">#</th>
+                                    <th data-sort="username">学生账号</th>
+                                    <th data-sort="situation">学情</th>
+                                    <th data-sort="enthusiasm">热情指数</th>
+                                    <th data-sort="studyMinutes">学习时长</th>
+                                    <th data-sort="totalMessages">对话次数</th>
+                                    <th data-sort="activeDays">活跃天数</th>
+                                    <th data-sort="streakDays">连续学习</th>
+                                    <th data-sort="voiceRate">语音占比</th>
+                                    <th data-sort="lastActiveAt">最近活跃</th>
+                                    <th class="col-action">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="fullStudentTableBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="table-pagination" id="tablePagination">
+                        <span class="pagination-info" id="paginationInfo">—</span>
+                        <div class="pagination-controls">
+                            <label class="pagination-size-label">每页
+                                <select id="pageSizeSelect" class="analytics-select pagination-select" aria-label="每页条数">
+                                    <option value="10">10</option>
+                                    <option value="15" selected>15</option>
+                                    <option value="20">20</option>
+                                    <option value="30">30</option>
+                                </select>
+                            </label>
+                            <button type="button" class="btn-pagination" id="prevPageBtn" disabled>上一页</button>
+                            <span class="pagination-pages" id="pageIndicator">1 / 1</span>
+                            <button type="button" class="btn-pagination" id="nextPageBtn" disabled>下一页</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="panel-card detail-drawer hidden" id="tableDetailDrawer">
+                    <div class="detail-drawer-header">
+                        <div>
+                            <h3 id="drawerName">—</h3>
+                            <p class="detail-meta" id="drawerMeta"></p>
+                        </div>
+                        <button type="button" class="btn-icon-close" id="closeDrawerBtn" title="关闭">✕</button>
+                    </div>
+                    <div class="detail-drawer-body" id="drawerBody"></div>
+                </div>
+            </section>
+        </div>
+    </main>
+</div>
+<script src="js/analytics.js"></script>
+</body>
+</html>
