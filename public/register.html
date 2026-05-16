@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智教未来 - 学生注册</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="stylesheet" href="css/login.css">
+</head>
+<body>
+    <div class="login-container">
+        <div class="brand-section">
+            <div class="brand-icon">🤖</div>
+            <h1 class="brand-title">智教未来</h1>
+            <p class="brand-desc">智能教育，点亮未来</p>
+            <div class="brand-features">
+                <div class="brand-feature">
+                    <div class="brand-feature-icon">🎯</div>
+                    <span>个性化学习体验</span>
+                </div>
+                <div class="brand-feature">
+                    <div class="brand-feature-icon">💡</div>
+                    <span>AI智能答疑</span>
+                </div>
+                <div class="brand-feature">
+                    <div class="brand-feature-icon">📚</div>
+                    <span>丰富知识库</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="form-section">
+            <div class="form-header">
+                <h2 class="form-title">欢迎注册</h2>
+                <p class="form-subtitle">创建您的学生账号</p>
+            </div>
+
+            <form id="registerForm">
+                <div class="form-group">
+                    <label>👤 用户名</label>
+                    <input type="text" id="username" placeholder="请输入用户名（3-20字符）" required>
+                </div>
+
+                <div class="form-group">
+                    <label>📧 邮箱（选填）</label>
+                    <input type="email" id="email" placeholder="请输入邮箱地址">
+                </div>
+
+                <div class="form-group">
+                    <label>🔒 密码</label>
+                    <input type="password" id="password" placeholder="请输入密码（至少6位）" required>
+                </div>
+
+                <div class="form-group">
+                    <label>🔒 确认密码</label>
+                    <input type="password" id="confirmPassword" placeholder="请再次输入密码" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="agreeTerms" required>
+                        <span>我已阅读并同意<a href="#" onclick="showTerms(); return false;">《服务条款》</a>和<a href="#" onclick="showPrivacy(); return false;">《隐私政策》</a></span>
+                    </label>
+                </div>
+
+                <button type="submit" class="login-btn">✅ 完成注册</button>
+            </form>
+
+            <div class="register-link">
+                已有账号？<a href="login.html">立即登录</a>
+            </div>
+
+            <div class="error-message" id="errorMessage"></div>
+        </div>
+    </div>
+
+    <!-- 隐私政策弹窗 -->
+    <div class="modal-overlay hidden" id="termsModal">
+        <div class="modal">
+            <div class="modal-header">
+                <span>《服务条款》</span>
+                <span style="cursor:pointer" onclick="document.getElementById('termsModal').classList.add('hidden')">✕</span>
+            </div>
+            <div class="modal-content">
+                <p>欢迎使用智教未来教育智能体平台服务。</p>
+                <p>1. 您可以使用本平台的智能体进行学习和交流</p>
+                <p>2. 请不要在平台上发布违法或不良信息</p>
+                <p>3. 平台保留对服务条款的最终解释权</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 隐私政策弹窗 -->
+    <div class="modal-overlay hidden" id="privacyModal">
+        <div class="modal">
+            <div class="modal-header">
+                <span>《隐私政策》</span>
+                <span style="cursor:pointer" onclick="document.getElementById('privacyModal').classList.add('hidden')">✕</span>
+            </div>
+            <div class="modal-content">
+                <p>我们重视您的隐私保护。</p>
+                <p>1. 我们不会收集您的个人学习数据</p>
+                <p>2. 您的账号信息仅用于身份验证</p>
+                <p>3. 我们不会向第三方泄露您的任何信息</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/register.js"></script>
+</body>
+</html>

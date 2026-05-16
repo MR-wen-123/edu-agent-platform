@@ -39,6 +39,7 @@ const modelConfig = {
 const dataDir = path.join(__dirname, 'data');
 const agentsFile = path.join(dataDir, 'agents.json');
 const knowledgeFile = path.join(dataDir, 'knowledge.json');
+const usersFile = path.join(dataDir, 'users.json');
 
 if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 if (!fs.existsSync(path.join(__dirname, 'uploads'))) fs.mkdirSync(path.join(__dirname, 'uploads'), { recursive: true });
@@ -64,9 +65,15 @@ const defaultAgents = [
     { id: "3", name: "英语口语陪练", systemPrompt: "你是一名耐心口语教练，纠正发音和语法，模拟真实对话场景。", sceneCat: "学科导师/学伴", baseModel: "文心一言4.0", knowledgeIds: [], workflow: "反思教学流", enableCoop: false, coopModel: "", welcomeMsg: "Hi! Let's practice English." }
 ];
 const defaultKnowledge = [];
+const defaultUsers = [
+    { id: '1', username: 'teacher', password: '123456', role: 'teacher', createdAt: new Date().toISOString() },
+    { id: '2', username: 'student', password: '123456', role: 'student', createdAt: new Date().toISOString() },
+    { id: '3', username: 'admin', password: 'admin123', role: 'teacher', createdAt: new Date().toISOString() }
+];
 
 if (!fs.existsSync(agentsFile)) writeJSON(agentsFile, defaultAgents);
 if (!fs.existsSync(knowledgeFile)) writeJSON(knowledgeFile, defaultKnowledge);
+if (!fs.existsSync(usersFile)) writeJSON(usersFile, defaultUsers);
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -84,11 +91,60 @@ const upload = multer({
 });
 
 // ---------- 用户认证 API ----------
-const users = [
-    { id: '1', username: 'teacher', password: '123456', role: 'teacher' },
-    { id: '2', username: 'student', password: '123456', role: 'student' },
-    { id: '3', username: 'admin', password: 'admin123', role: 'teacher' }
-];
+// 获取用户列表（从文件读取）
+function getUsers() {
+    return readJSON(usersFile, defaultUsers);
+}
+
+// 学生注册 API
+app.post('/api/register', (req, res) => {
+    const { username, password, confirmPassword, email } = req.body;
+
+    // 验证参数
+    if (!username || username.length < 3 || username.length > 20) {
+        return res.json({ success: false, message: '用户名长度必须在3-20字符之间' });
+    }
+
+    if (!password || password.length < 6) {
+        return res.json({ success: false, message: '密码长度至少6位' });
+    }
+
+    if (password !== confirmPassword) {
+        return res.json({ success: false, message: '两次输入的密码不一致' });
+    }
+
+    // 检查用户名是否已存在
+    const users = getUsers();
+    const existingUser = users.find(u => u.username === username);
+    if (existingUser) {
+        return res.json({ success: false, message: '用户名已存在，请选择其他用户名' });
+    }
+
+    // 生成用户ID
+    const newUserId = (users.length + 1).toString();
+
+    // 创建新用户
+    const newUser = {
+        id: newUserId,
+        username: username,
+        password: password,
+        role: 'student',
+        email: email || '',
+        createdAt: new Date().toISOString()
+    };
+
+    users.push(newUser);
+    writeJSON(usersFile, users);
+
+    // 返回成功信息
+    res.json({
+        success: true,
+        message: '注册成功，请登录',
+        userId: newUserId,
+        username: username,
+        role: 'student'
+    });
+});
 
 function verifyToken(req, res, next) {
     const token = req.headers.authorization;
@@ -97,6 +153,7 @@ function verifyToken(req, res, next) {
     }
     
     const userId = token.split('-')[2];
+    const users = getUsers();
     const user = users.find(u => u.id === userId);
     
     if (!user) {
@@ -110,6 +167,7 @@ function verifyToken(req, res, next) {
 app.post('/api/login', (req, res) => {
     const { username, password, role } = req.body;
     
+    const users = getUsers();
     const user = users.find(u => u.username === username && u.password === password && u.role === role);
     
     if (user) {
@@ -135,6 +193,7 @@ app.get('/api/logout', (req, res) => {
 app.get('/api/user', (req, res) => {
     const token = req.headers.authorization;
     if (token) {
+        const users = getUsers();
         const userId = token.split('-')[2];
         const user = users.find(u => u.id === userId);
         if (user) {
