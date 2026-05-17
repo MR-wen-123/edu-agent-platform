@@ -8,8 +8,43 @@ const axios = require('axios');
 const mammoth = require('mammoth');
 const { getKbProgress } = require('./lib/ocr-progress');
 const { buildProcessingPlaceholder, processKbPdfAsync } = require('./lib/kb-pdf-process');
-const { buildAgentChatSystemPrompt, buildCoopPolishSystemPrompt } = require('./lib/agent-prompt');
+const {
+    buildAgentChatSystemPrompt,
+    buildCoopPolishSystemPrompt,
+    isTeachingToolAgent,
+    isVoiceInteractionAgent
+} = require('./lib/agent-prompt');
+const { isUndesiredReplyLanguage, buildChineseRewriteMessages } = require('./lib/reply-language');
+const {
+    validateQuestionImageFile,
+    ocrQuestionImage,
+    ocrQuestionImageFromUrl,
+    buildVisionUserText,
+    buildHistoryUserContent,
+    safeUnlink,
+    resolveImageMime,
+    MAX_IMAGE_BYTES
+} = require('./lib/question-image');
+const {
+    uploadQuestionImageToHost,
+    validateHostedImageUrl,
+    ensurePublicUploadDir
+} = require('./lib/question-image-host');
+const { answerQuestionWithVision } = require('./lib/vision-llm');
 const { createLearningAnalytics } = require('./lib/learning-analytics');
+const { createChatSessions } = require('./lib/chat-sessions');
+const { createVoiceRecordings } = require('./lib/voice-recordings');
+const {
+    buildTemplateFromAgent,
+    importTemplateFromPayload,
+    templateFilename
+} = require('./lib/agent-template');
+const { createWeeklyReport } = require('./lib/weekly-report');
+const { generateWeeklyReportPdf } = require('./lib/weekly-report-pdf');
+const { createStudentPrivacy } = require('./lib/student-privacy');
+const { hashPassword, verifyPassword, migrateUserPasswords } = require('./lib/password');
+const userAdmin = require('./lib/user-admin');
+const userProfile = require('./lib/user-profile');
 
 const kbPdfDeps = () => ({
     readJSON,
@@ -45,6 +80,16 @@ const modelConfig = {
         url: process.env.ZHIPU_API_URL,
         key: process.env.ZHIPU_API_KEY,
         model: process.env.ZHIPU_MODEL || 'glm-4'
+    },
+    '智谱GLM-4-Flash': {
+        url: process.env.ZHIPU_API_URL,
+        key: process.env.ZHIPU_API_KEY,
+        model: process.env.ZHIPU_FLASH_MODEL || 'glm-4-flash-250414'
+    },
+    '智谱GLM-4V': {
+        url: process.env.ZHIPU_API_URL,
+        key: process.env.ZHIPU_API_KEY,
+        model: process.env.ZHIPU_VISION_MODEL || 'glm-4.6v-flash'
     },
     '文心一言4.0': {
         url: process.env.WENXIN_API_URL,
@@ -92,6 +137,42 @@ function saveKbUploadedFile(kbId, tempPath, originalName) {
     const destPath = path.join(kbFilesDir, storedName);
     fs.copyFileSync(tempPath, destPath);
     return { storedName, storedPath: destPath };
+}
+
+function buildKbManualDownloadName(name) {
+    const base = sanitizeStoredFilename(name || 'knowledge').replace(/\.txt$/i, '');
+    return `${base}.txt`;
+}
+
+function saveKbManualTxtFile(kbId, name, content) {
+    const downloadName = buildKbManualDownloadName(name);
+    const storedName = `${kbId}_${sanitizeStoredFilename(downloadName)}`;
+    const destPath = path.join(kbFilesDir, storedName);
+    fs.writeFileSync(destPath, content, 'utf8');
+    return { storedName, storedPath: destPath, downloadName };
+}
+
+function resolveKbSourceType(kb) {
+    if (kb.sourceType === 'manual' || kb.sourceType === 'upload') return kb.sourceType;
+    if (kb.sourceFile) return 'upload';
+    return 'manual';
+}
+
+function enrichKbRecord(kb, linkedAgents) {
+    const sourceType = resolveKbSourceType(kb);
+    return {
+        ...kb,
+        sourceType,
+        linkedAgents: linkedAgents || [],
+        hasSourceFile: !!kb.sourceFile
+    };
+}
+
+function writeKbManualTxtFromRecord(kb) {
+    if (resolveKbSourceType(kb) !== 'manual') return;
+    const filePath = getKbStoredPath(kb);
+    if (!filePath) return;
+    fs.writeFileSync(filePath, kb.fullContent || '', 'utf8');
 }
 
 const KB_ALLOWED_EXT = ['.txt', '.md', '.csv', '.pdf', '.docx'];
@@ -148,8 +229,14 @@ function writeJSON(filePath, data) {
 }
 
 const learningAnalytics = createLearningAnalytics({ readJSON, writeJSON, dataDir });
+const chatSessions = createChatSessions({ readJSON, writeJSON, dataDir, path, fs });
+const voiceRecordings = createVoiceRecordings({ dataDir, fs });
+const studentPrivacy = createStudentPrivacy({ readJSON, writeJSON, dataDir });
+const weeklyReport = createWeeklyReport({ learningAnalytics, chatSessions });
 const learningEventsFile = path.join(dataDir, 'learning-events.json');
+const chatSessionsFile = path.join(dataDir, 'chat-sessions.json');
 if (!fs.existsSync(learningEventsFile)) writeJSON(learningEventsFile, { events: [] });
+if (!fs.existsSync(chatSessionsFile)) writeJSON(chatSessionsFile, { sessions: {} });
 
 const defaultAgents = [
     { id: "1", name: "文言文阅读助教", systemPrompt: "你是精通高中文言文的老师，擅长逐句翻译、文化常识解析。", sceneCat: "学科导师/学伴", baseModel: "DeepSeek-V2", knowledgeIds: [], workflow: "标准问答流", enableCoop: false, coopModel: "", welcomeMsg: "师者，所以传道受业解惑也，有何疑难？" },
@@ -167,12 +254,28 @@ if (!fs.existsSync(agentsFile)) writeJSON(agentsFile, defaultAgents);
 if (!fs.existsSync(knowledgeFile)) writeJSON(knowledgeFile, defaultKnowledge);
 if (!fs.existsSync(usersFile)) writeJSON(usersFile, defaultUsers);
 
+(function migrateStoredPasswords() {
+    const users = readJSON(usersFile, defaultUsers);
+    const { users: migrated, changed } = migrateUserPasswords(users);
+    if (changed) {
+        writeJSON(usersFile, migrated);
+        console.log('[auth] 已将用户密码迁移为 bcrypt 哈希存储');
+    }
+})();
+
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 app.use((req, res, next) => {
-    if (req.path.startsWith('/api') && !req.path.endsWith('/download')) {
+    if (
+        req.path.startsWith('/api') &&
+        !req.path.endsWith('/download') &&
+        req.path !== '/api/chat/stream' &&
+        !req.path.startsWith('/api/chat/voice/') &&
+        !req.path.endsWith('.pdf') &&
+        !req.path.endsWith('/export-template')
+    ) {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
     }
     next();
@@ -183,9 +286,50 @@ const upload = multer({
     limits: { fileSize: 50 * 1024 * 1024 } // 50MB limit
 });
 
+const questionImageUpload = multer({
+    dest: uploadsDir,
+    limits: { fileSize: MAX_IMAGE_BYTES },
+    fileFilter: (req, file, cb) => {
+        if (resolveImageMime(file)) {
+            cb(null, true);
+        } else {
+            cb(new Error('仅支持 JPG、PNG、WEBP、GIF 格式图片'));
+        }
+    }
+});
+
+const VOICE_RECORDING_MAX = parseInt(process.env.VOICE_RECORDING_MAX_BYTES || String(5 * 1024 * 1024), 10);
+const voiceAudioUpload = multer({
+    dest: uploadsDir,
+    limits: { fileSize: VOICE_RECORDING_MAX },
+    fileFilter: (req, file, cb) => {
+        const ok =
+            /^audio\//i.test(file.mimetype || '') ||
+            /\.(webm|ogg|wav|mp3|m4a)$/i.test(file.originalname || '');
+        if (ok) cb(null, true);
+        else cb(new Error('仅支持音频录音文件'));
+    }
+});
+
+const templateUpload = multer({
+    dest: uploadsDir,
+    limits: { fileSize: 2 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        const ok =
+            file.mimetype === 'application/json' ||
+            /\.json$/i.test(file.originalname || '');
+        if (ok) cb(null, true);
+        else cb(new Error('请上传 .json 格式的智能体模板文件'));
+    }
+});
+
 // ---------- 用户认证 API ----------
 function getUsers() {
     return readJSON(usersFile, defaultUsers);
+}
+
+function saveUsers(users) {
+    writeJSON(usersFile, users);
 }
 
 const USERNAME_RE = /^[\w\u4e00-\u9fa5]{3,20}$/;
@@ -271,14 +415,15 @@ app.post('/api/register', (req, res) => {
     const newUser = {
         id: newUserId,
         username,
-        password,
+        password: hashPassword(password),
         role: 'student',
         email: email || '',
+        disabled: false,
         createdAt: new Date().toISOString()
     };
 
     users.push(newUser);
-    writeJSON(usersFile, users);
+    saveUsers(users);
 
     res.json({
         success: true,
@@ -302,18 +447,27 @@ function verifyToken(req, res, next) {
     if (!user) {
         return res.status(401).json({ success: false, message: '登录失效，请重新登录' });
     }
-    
+    if (user.disabled && user.role === 'student') {
+        return res.status(403).json({ success: false, message: '账号已被禁用，请联系任课教师' });
+    }
+
     req.user = user;
     next();
 }
 
 app.post('/api/login', (req, res) => {
     const { username, password, role } = req.body;
-    
+    if (!username || !password) {
+        return res.json({ success: false, message: '请输入用户名和密码' });
+    }
+
     const users = getUsers();
-    const user = users.find(u => u.username === username && u.password === password && u.role === role);
-    
-    if (user) {
+    const user = users.find((u) => u.username === username && u.role === role);
+
+    if (user && verifyPassword(password, user.password)) {
+        if (user.disabled) {
+            return res.json({ success: false, message: '账号已被禁用，请联系任课教师' });
+        }
         if (user.role === 'student') {
             learningAnalytics.logLogin(user);
         }
@@ -336,6 +490,10 @@ app.get('/api/logout', (req, res) => {
     res.json({ success: true, message: '登出成功' });
 });
 
+app.get('/api/privacy/status', (req, res) => {
+    res.json(studentPrivacy.getPrivacyStatus());
+});
+
 app.get('/api/user', (req, res) => {
     const token = req.headers.authorization;
     if (token) {
@@ -343,11 +501,25 @@ app.get('/api/user', (req, res) => {
         const userId = token.split('-')[2];
         const user = users.find(u => u.id === userId);
         if (user) {
-            res.json({ success: true, user: { id: user.id, username: user.username, role: user.role } });
+            res.json({ success: true, user: userProfile.sanitizeProfile(user) });
             return;
         }
     }
     res.json({ success: false, message: '未登录' });
+});
+
+app.get('/api/profile', verifyToken, (req, res) => {
+    res.json({ success: true, profile: userProfile.sanitizeProfile(req.user) });
+});
+
+app.patch('/api/profile', verifyToken, (req, res) => {
+    const users = getUsers();
+    const result = userProfile.updateOwnProfile(users, req.user.id, req.body || {});
+    if (!result.ok) {
+        return res.status(result.status || 400).json({ success: false, message: result.message });
+    }
+    saveUsers(users);
+    res.json({ success: true, message: '个人资料已更新', profile: result.user });
 });
 
 // ---------- 智能体 API ----------
@@ -399,6 +571,101 @@ app.delete('/api/agents/:id', verifyToken, (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+function readAgentIcons() {
+    const iconsFile = path.join(dataDir, 'agent-icons.json');
+    try {
+        if (!fs.existsSync(iconsFile)) return {};
+        return JSON.parse(fs.readFileSync(iconsFile, 'utf-8'));
+    } catch {
+        return {};
+    }
+}
+
+function writeAgentIcons(icons) {
+    const iconsFile = path.join(dataDir, 'agent-icons.json');
+    fs.writeFileSync(iconsFile, JSON.stringify(icons, null, 2), 'utf-8');
+}
+
+app.get('/api/agents/:id/export-template', verifyToken, (req, res) => {
+    if (req.user.role !== 'teacher') {
+        return res.status(403).json({ error: '只有教师可以导出智能体模板' });
+    }
+    try {
+        const agents = readJSON(agentsFile, defaultAgents);
+        const agent = agents.find((a) => a.id === req.params.id);
+        if (!agent) return res.status(404).json({ error: '智能体不存在' });
+
+        const knowledge = readJSON(knowledgeFile, defaultKnowledge);
+        const icons = readAgentIcons();
+        const template = buildTemplateFromAgent(agent, {
+            icon: icons[agent.id] || '',
+            knowledgeList: knowledge,
+            exportedBy: req.user.username
+        });
+
+        const filename = templateFilename(template);
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader(
+            'Content-Disposition',
+            `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
+        );
+        res.send(JSON.stringify(template, null, 2));
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/agents/import-template', verifyToken, (req, res, next) => {
+    if (req.user.role !== 'teacher') {
+        return res.status(403).json({ error: '只有教师可以导入智能体模板' });
+    }
+    if (req.is('multipart/form-data')) {
+        return templateUpload.single('file')(req, res, (err) => {
+            if (err) return res.status(400).json({ error: err.message || '模板文件上传失败' });
+            next();
+        });
+    }
+    next();
+}, (req, res) => {
+    let tempPath = null;
+    try {
+        let templateBody = req.body;
+        if (req.file) {
+            tempPath = req.file.path;
+            const raw = fs.readFileSync(req.file.path, 'utf8');
+            templateBody = JSON.parse(raw);
+        } else if (templateBody && templateBody.template) {
+            templateBody = templateBody.template;
+        }
+
+        const agents = readJSON(agentsFile, defaultAgents);
+        const knowledge = readJSON(knowledgeFile, defaultKnowledge);
+        const result = importTemplateFromPayload(templateBody, agents, knowledge);
+
+        agents.push(result.agent);
+        writeJSON(agentsFile, agents);
+
+        if (result.icon) {
+            const icons = readAgentIcons();
+            icons[result.agent.id] = result.icon.slice(0, 8);
+            writeAgentIcons(icons);
+        }
+
+        res.status(201).json({
+            success: true,
+            message: '智能体模板导入成功',
+            agent: result.agent,
+            knowledgeLinked: result.knowledgeLinked,
+            knowledgeMissing: result.knowledgeMissing,
+            templateName: result.templateName
+        });
+    } catch (err) {
+        res.status(400).json({ error: err.message || '模板导入失败' });
+    } finally {
+        if (tempPath) safeUnlink(tempPath);
+    }
+});
+
 // ---------- 知识库 API ----------
 app.get('/api/knowledge', verifyToken, (req, res) => {
     try {
@@ -407,7 +674,7 @@ app.get('/api/knowledge', verifyToken, (req, res) => {
         const result = knowledge.map(kb => {
             const linkedAgents = agents.filter(a => a.knowledgeIds && a.knowledgeIds.includes(kb.id))
                 .map(a => ({ id: a.id, name: a.name }));
-            return { ...kb, linkedAgents, hasSourceFile: !!kb.sourceFile };
+            return enrichKbRecord(kb, linkedAgents);
         });
         res.json(result);
     } catch (err) { res.status(500).json({ error: err.message }); }
@@ -419,11 +686,11 @@ app.get('/api/knowledge/:id/download', verifyToken, (req, res) => {
         const kb = knowledge.find(k => k.id === req.params.id);
         if (!kb) return res.status(404).json({ error: '知识库不存在' });
         if (!kb.sourceFile) {
-            return res.status(404).json({ error: '该知识库无原始上传文件，请使用手动创建的内容' });
+            return res.status(404).json({ error: '该知识库没有可下载的文件' });
         }
         const filePath = getKbStoredPath(kb);
         if (!filePath || !fs.existsSync(filePath)) {
-            return res.status(404).json({ error: '原始文件不存在或已被删除' });
+            return res.status(404).json({ error: '文件不存在或已被删除' });
         }
         const downloadName = kb.originalFileName || kb.name || path.basename(filePath);
         res.download(filePath, downloadName);
@@ -457,7 +724,7 @@ app.get('/api/knowledge/:id', verifyToken, (req, res) => {
         const agents = readJSON(agentsFile, defaultAgents);
         const linkedAgents = agents.filter(a => a.knowledgeIds && a.knowledgeIds.includes(kb.id))
             .map(a => ({ id: a.id, name: a.name }));
-        res.json({ ...kb, linkedAgents, hasSourceFile: !!kb.sourceFile });
+        res.json(enrichKbRecord(kb, linkedAgents));
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -520,6 +787,7 @@ app.post('/api/knowledge/upload', verifyToken, (req, res, next) => {
                 fileType: 'PDF',
                 sourceFile: storedName,
                 originalFileName: originalName,
+                sourceType: 'upload',
                 processStatus: 'processing',
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString(),
@@ -578,6 +846,7 @@ app.post('/api/knowledge/upload', verifyToken, (req, res, next) => {
             fileType: fileType,
             sourceFile: storedName,
             originalFileName: originalName,
+            sourceType: 'upload',
             processStatus: 'ready',
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
@@ -586,10 +855,7 @@ app.post('/api/knowledge/upload', verifyToken, (req, res, next) => {
         const knowledge = readJSON(knowledgeFile, defaultKnowledge);
         knowledge.push(newKb);
         writeJSON(knowledgeFile, knowledge);
-        res.status(201).json({
-            ...newKb,
-            hasSourceFile: true
-        });
+        res.status(201).json(enrichKbRecord(newKb, []));
     } catch (err) {
         console.error('文件上传错误:', err.message);
         if (tempPath && fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
@@ -608,14 +874,20 @@ app.post('/api/knowledge/create', verifyToken, (req, res) => {
         const preview = content.substring(0, 200) + (content.length > 200 ? '...' : '');
         const charCount = content.length;
         const wordCount = content.replace(/\s+/g, '').length;
+        const kbId = Date.now().toString();
+        const saved = saveKbManualTxtFile(kbId, name, content);
         const newKb = {
-            id: Date.now().toString(),
+            id: kbId,
             name: name,
             contentPreview: preview,
             fullContent: content,
             charCount: charCount,
             wordCount: wordCount,
             fileType: 'TXT',
+            sourceType: 'manual',
+            sourceFile: saved.storedName,
+            originalFileName: saved.downloadName,
+            processStatus: 'ready',
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
             createdBy: req.user.username
@@ -623,7 +895,7 @@ app.post('/api/knowledge/create', verifyToken, (req, res) => {
         const knowledge = readJSON(knowledgeFile, defaultKnowledge);
         knowledge.push(newKb);
         writeJSON(knowledgeFile, knowledge);
-        res.status(201).json(newKb);
+        res.status(201).json(enrichKbRecord(newKb, []));
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -643,9 +915,26 @@ app.put('/api/knowledge/:id', verifyToken, (req, res) => {
             knowledge[idx].charCount = content.length;
             knowledge[idx].wordCount = content.replace(/\s+/g, '').length;
         }
+        if (resolveKbSourceType(knowledge[idx]) === 'manual') {
+            if (!knowledge[idx].sourceFile && knowledge[idx].fullContent) {
+                const saved = saveKbManualTxtFile(
+                    knowledge[idx].id,
+                    knowledge[idx].name,
+                    knowledge[idx].fullContent
+                );
+                knowledge[idx].sourceFile = saved.storedName;
+                knowledge[idx].originalFileName = saved.downloadName;
+                knowledge[idx].sourceType = 'manual';
+            } else if (knowledge[idx].sourceFile) {
+                if (name) {
+                    knowledge[idx].originalFileName = buildKbManualDownloadName(name);
+                }
+                writeKbManualTxtFromRecord(knowledge[idx]);
+            }
+        }
         knowledge[idx].updatedAt = new Date().toISOString();
         writeJSON(knowledgeFile, knowledge);
-        res.json(knowledge[idx]);
+        res.json(enrichKbRecord(knowledge[idx], []));
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -720,16 +1009,33 @@ app.delete('/api/knowledge/:id', verifyToken, (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-async function callLLM(messages, modelKey) {
+function studentPrivacyOpts(req) {
+    if (!req.user || req.user.role !== 'student') return null;
+    return { role: 'student', username: req.user.username };
+}
+
+async function recordStudentChatMetrics(req, agent, metrics) {
+    if (!req.user || req.user.role !== 'student') return;
+    learningAnalytics.logChatExchange(req.user, agent, metrics);
+    await studentPrivacy.recordFederatedGradient({
+        userId: req.user.id,
+        agentId: agent?.id,
+        metrics
+    });
+}
+
+async function callLLM(messages, modelKey, privacyOpts) {
     const config = modelConfig[modelKey];
     if (!config || !config.url || !config.key) {
         throw new Error(`模型 ${modelKey} 未配置 API 密钥，请检查环境变量`);
     }
-    
+
+    const outbound = studentPrivacy.prepareOutboundMessages(messages, privacyOpts);
+
     try {
         const response = await axios.post(config.url, {
             model: config.model,
-            messages: messages,
+            messages: outbound,
             temperature: 0.7,
             max_tokens: 1024,
             stream: false
@@ -794,6 +1100,183 @@ function cleanAssistantReply(text) {
     return reply || '请继续您的问题。';
 }
 
+async function finalizeAssistantReply(reply, agent, modelKey, privacyOpts) {
+    let out = cleanAssistantReply(reply);
+    if (isVoiceInteractionAgent(agent) || !isUndesiredReplyLanguage(out)) {
+        return out;
+    }
+    try {
+        const rewritten = await callLLM(
+            buildChineseRewriteMessages(out),
+            modelKey,
+            privacyOpts
+        );
+        out = cleanAssistantReply(rewritten);
+    } catch (err) {
+        console.warn('[reply-language] 非中文回复纠正失败:', err.message);
+    }
+    return out;
+}
+
+function getAgentKnowledgeText(agent) {
+    if (!agent.knowledgeIds || !agent.knowledgeIds.length) return '';
+    const allKb = readJSON(knowledgeFile, defaultKnowledge);
+    const relatedKb = allKb.filter((kb) => agent.knowledgeIds.includes(kb.id));
+    if (!relatedKb.length) return '';
+    const MAX_KB_CHARS = 8000;
+    let totalChars = 0;
+    const kbParts = [];
+    for (const kb of relatedKb) {
+        const content = kb.fullContent || kb.contentPreview || '';
+        const remaining = MAX_KB_CHARS - totalChars;
+        if (remaining <= 0) break;
+        const truncated = content.substring(0, remaining);
+        const suffix = content.length > remaining ? '\n...(内容过长已截断)' : '';
+        kbParts.push(`【知识库：${kb.name}】\n${truncated}${suffix}`);
+        totalChars += content.length;
+    }
+    return kbParts.join('\n\n');
+}
+
+function getZhipuApiConfig() {
+    return {
+        url: process.env.ZHIPU_API_URL,
+        key: process.env.ZHIPU_API_KEY
+    };
+}
+
+/** 教学辅助工具：题目图片视觉理解（默认 glm-4.6v-flash） */
+function getVisionModelConfig() {
+    const presetKey = process.env.QUESTION_VISION_MODEL_KEY;
+    if (presetKey && modelConfig[presetKey]) {
+        return modelConfig[presetKey];
+    }
+    const zhipu = getZhipuApiConfig();
+    return {
+        url: zhipu.url,
+        key: zhipu.key,
+        model: process.env.ZHIPU_VISION_MODEL || 'glm-4.6v-flash'
+    };
+}
+
+/** 可选第二视觉模型；默认不启用（视觉固定 glm-4.6v-flash，文本固定 glm-4-flash-250414） */
+function getVisionModelFallbackConfig() {
+    const fallbackModel = process.env.ZHIPU_VISION_FALLBACK_MODEL;
+    if (!fallbackModel) return null;
+    const zhipu = getZhipuApiConfig();
+    if (!zhipu.url || !zhipu.key) return null;
+    const primary = getVisionModelConfig();
+    if (primary && primary.model === fallbackModel) return null;
+    return { url: zhipu.url, key: zhipu.key, model: fallbackModel };
+}
+
+function getQuestionTextModelConfig() {
+    const key = getQuestionTextModelKey();
+    return modelConfig[key];
+}
+
+function getQuestionTextModelKey() {
+    const key = process.env.QUESTION_TEXT_MODEL_KEY || '智谱GLM-4-Flash';
+    const cfg = modelConfig[key];
+    if (cfg && cfg.url && cfg.key) return key;
+    return '智谱GLM-4-Flash';
+}
+
+app.get('/api/chat/sessions', verifyToken, (req, res) => {
+    try {
+        const list = chatSessions.listSessionsForUser(req.user.id);
+        res.json({ sessions: list });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.get('/api/chat/sessions/:agentId', verifyToken, (req, res) => {
+    try {
+        const session = chatSessions.getSession(req.user.id, req.params.agentId);
+        if (!session) {
+            return res.json({ messages: [], display: [], updatedAt: null });
+        }
+        res.json(session);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.put('/api/chat/sessions/:agentId', verifyToken, (req, res) => {
+    try {
+        const { messages, display } = req.body || {};
+        if (!Array.isArray(messages)) {
+            return res.status(400).json({ error: 'messages 须为数组' });
+        }
+        const saved = chatSessions.saveSession(req.user.id, req.params.agentId, {
+            messages,
+            display: display || []
+        });
+        res.json({ success: true, updatedAt: saved.updatedAt });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/chat/sessions/:agentId', verifyToken, (req, res) => {
+    try {
+        voiceRecordings.deleteRecordingsForAgent(req.user.id, req.params.agentId);
+        chatSessions.clearSession(req.user.id, req.params.agentId);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/chat/voice-upload', verifyToken, (req, res, next) => {
+    voiceAudioUpload.single('audio')(req, res, (err) => {
+        if (err) {
+            return res.status(400).json({ error: err.message || '录音上传失败' });
+        }
+        next();
+    });
+}, (req, res) => {
+    const file = req.file;
+    const agentId = (req.body && req.body.agentId) || '';
+    try {
+        if (!file) {
+            return res.status(400).json({ error: '请上传录音文件' });
+        }
+        const buffer = fs.readFileSync(file.path);
+        const saved = voiceRecordings.saveRecording(
+            req.user.id,
+            agentId,
+            buffer,
+            file.mimetype
+        );
+        res.json({
+            success: true,
+            recordingId: saved.recordingId,
+            audioUrl: `/api/chat/voice/${saved.recordingId}`
+        });
+    } catch (err) {
+        res.status(400).json({ error: err.message || '保存录音失败' });
+    } finally {
+        safeUnlink(file && file.path);
+    }
+});
+
+app.get('/api/chat/voice/:recordingId', verifyToken, (req, res) => {
+    try {
+        const recordingId = voiceRecordings.safeId(req.params.recordingId);
+        const found = voiceRecordings.getRecordingFilePath(req.user.id, recordingId);
+        if (!found) {
+            return res.status(404).json({ error: '录音不存在' });
+        }
+        res.setHeader('Content-Type', found.meta.mimeType || 'audio/webm');
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        res.sendFile(found.filePath);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 app.post('/api/chat', verifyToken, async (req, res) => {
     const { agentId, messages, analyzeSpeech, speechLang } = req.body;
     if (!agentId || !messages || !Array.isArray(messages)) {
@@ -803,36 +1286,18 @@ app.post('/api/chat', verifyToken, async (req, res) => {
     const agent = agents.find(a => a.id === agentId);
     if (!agent) return res.status(404).json({ error: '智能体不存在' });
 
-    let knowledgeText = '';
-    if (agent.knowledgeIds && agent.knowledgeIds.length > 0) {
-        const allKb = readJSON(knowledgeFile, defaultKnowledge);
-        const relatedKb = allKb.filter(kb => agent.knowledgeIds.includes(kb.id));
-        if (relatedKb.length) {
-            const MAX_KB_CHARS = 8000;
-            let totalChars = 0;
-            const kbParts = [];
-            for (const kb of relatedKb) {
-                const content = kb.fullContent || kb.contentPreview || '';
-                const remaining = MAX_KB_CHARS - totalChars;
-                if (remaining <= 0) break;
-                const truncated = content.substring(0, remaining);
-                const suffix = content.length > remaining ? '\n...(内容过长已截断)' : '';
-                kbParts.push(`【知识库：${kb.name}】\n${truncated}${suffix}`);
-                totalChars += content.length;
-            }
-            knowledgeText = kbParts.join('\n\n');
-        }
-    }
+    const knowledgeText = getAgentKnowledgeText(agent);
 
     const isFirstMessage = messages.length === 1 && messages[0].role === 'user';
     const systemPrompt = buildAgentChatSystemPrompt(agent, knowledgeText, isFirstMessage);
     const fullMessages = [{ role: 'system', content: systemPrompt }, ...messages];
 
     try {
-        let reply = await callLLM(fullMessages, agent.baseModel);
+        const privacyOpts = studentPrivacyOpts(req);
+        let reply = await callLLM(fullMessages, agent.baseModel, privacyOpts);
         let speechAnalysis = null;
 
-        reply = cleanAssistantReply(reply);
+        reply = await finalizeAssistantReply(reply, agent, agent.baseModel, privacyOpts);
 
         if (analyzeSpeech && messages.length > 0) {
             const lastMessage = messages[messages.length - 1];
@@ -847,14 +1312,14 @@ app.post('/api/chat', verifyToken, async (req, res) => {
                     { role: 'system', content: buildCoopPolishSystemPrompt(agent) },
                     { role: 'user', content: reply }
                 ];
-                const polished = await callLLM(coopMessages, agent.coopModel);
-                reply = cleanAssistantReply(polished);
+                const polished = await callLLM(coopMessages, agent.coopModel, privacyOpts);
+                reply = await finalizeAssistantReply(polished, agent, agent.coopModel, privacyOpts);
             } catch (err) { console.error('协同调用失败:', err.message); }
         }
 
         if (req.user.role === 'student') {
             const lastUser = [...messages].reverse().find((m) => m.role === 'user');
-            learningAnalytics.logChatExchange(req.user, agent, {
+            await recordStudentChatMetrics(req, agent, {
                 userMsgLen: lastUser ? (lastUser.content || '').length : 0,
                 replyLen: (reply || '').length,
                 messageCount: 1,
@@ -862,21 +1327,324 @@ app.post('/api/chat', verifyToken, async (req, res) => {
             });
         }
 
-        res.json({ reply, speechAnalysis });
+        res.json({ reply, speechAnalysis, privacy: studentPrivacy.getPrivacyStatus() });
     } catch (error) {
         console.error('模型调用失败:', error.message);
         res.status(200).json({ reply: `🤖 模型调用失败：${error.message}，请检查API配置。` });
     }
 });
 
-// ---------- 学情分析 API（须在 static 之前注册） ----------
+function parseQuestionChatHistory(body) {
+    if (!body.messages) return [];
+    if (Array.isArray(body.messages)) return body.messages;
+    if (typeof body.messages === 'string') {
+        const parsed = JSON.parse(body.messages);
+        if (!Array.isArray(parsed)) throw new Error('对话历史格式错误');
+        return parsed;
+    }
+    throw new Error('对话历史格式错误');
+}
+
+function handleQuestionImageMulter(err, res, next) {
+    if (err) {
+        return res.status(400).json({ error: err.message || '图片上传失败' });
+    }
+    next();
+}
+
+/** 学生端：上传题目图至图床（SM.MS / remit 等），返回 HTTPS 公网链接 */
+function handleHostUpload(req, res) {
+    const file = req.file;
+    (async () => {
+        try {
+            if (req.user.role !== 'student') {
+                return res.status(403).json({ error: '仅学生可使用题目拍照上传' });
+            }
+            const validation = validateQuestionImageFile(file);
+            if (!validation.ok) {
+                return res.status(validation.status).json({ error: validation.message });
+            }
+            const result = await uploadQuestionImageToHost(
+                file.path,
+                file.originalname,
+                validation.mime
+            );
+            res.json({ success: true, imageUrl: result.url, provider: result.provider });
+        } catch (error) {
+            console.error('图床上传失败:', error.message);
+            res.status(500).json({ error: error.message || '图床上传失败' });
+        } finally {
+            safeUnlink(file && file.path);
+        }
+    })();
+}
+
+app.post('/api/chat/host-upload', verifyToken, (req, res, next) => {
+    questionImageUpload.single('image')(req, res, (err) => handleQuestionImageMulter(err, res, next));
+}, handleHostUpload);
+
+app.post('/api/chat/remit-upload', verifyToken, (req, res, next) => {
+    questionImageUpload.single('image')(req, res, (err) => handleQuestionImageMulter(err, res, next));
+}, handleHostUpload);
+
+app.post('/api/chat/question-image', verifyToken, (req, res, next) => {
+    const hasRemitUrl = req.is('application/json') && req.body && req.body.imageUrl;
+    if (hasRemitUrl) return next();
+    questionImageUpload.single('image')(req, res, (err) => handleQuestionImageMulter(err, res, next));
+}, async (req, res) => {
+    const file = req.file;
+    let tempPathToClean = file && file.path;
+    try {
+        if (req.user.role !== 'student') {
+            return res.status(403).json({ error: '仅学生可使用题目拍照上传' });
+        }
+
+        const { agentId, message } = req.body;
+        if (!agentId) {
+            return res.status(400).json({ error: '缺少智能体 ID' });
+        }
+
+        const agents = readJSON(agentsFile, defaultAgents);
+        const agent = agents.find((a) => a.id === agentId);
+        if (!agent) {
+            return res.status(404).json({ error: '智能体不存在' });
+        }
+        if (!isTeachingToolAgent(agent)) {
+            return res.status(403).json({ error: '当前智能体的场景分类不支持题目图片上传' });
+        }
+
+        let history;
+        try {
+            history = parseQuestionChatHistory(req.body);
+        } catch (e) {
+            return res.status(400).json({ error: e.message });
+        }
+
+        let imageUrl = typeof req.body.imageUrl === 'string' ? req.body.imageUrl.trim() : '';
+        let imageHost = null;
+
+        if (file) {
+            const validation = validateQuestionImageFile(file);
+            if (!validation.ok) {
+                return res.status(validation.status).json({ error: validation.message });
+            }
+            const hosted = await uploadQuestionImageToHost(
+                file.path,
+                file.originalname,
+                validation.mime
+            );
+            imageUrl = hosted.url;
+            imageHost = hosted.provider;
+        } else if (imageUrl) {
+            const urlCheck = validateHostedImageUrl(imageUrl);
+            if (!urlCheck.ok) {
+                return res.status(urlCheck.status).json({ error: urlCheck.message });
+            }
+            imageUrl = urlCheck.url;
+            const { verifyImageUrlReachable } = require('./lib/question-image-host');
+            if (!(await verifyImageUrlReachable(imageUrl))) {
+                return res.status(400).json({ error: '图片链接无法公网访问，请换一张图或重新上传' });
+            }
+        } else {
+            return res.status(400).json({ error: '请上传题目图片或提供图床 HTTPS 链接' });
+        }
+
+        const privacyOpts = studentPrivacyOpts(req);
+        let userText = typeof message === 'string' ? message.trim() : '';
+        if (privacyOpts) {
+            userText = studentPrivacy.redactText(userText, privacyOpts.username);
+        }
+        let ocrText = file
+            ? await ocrQuestionImage(file.path)
+            : await ocrQuestionImageFromUrl(imageUrl, uploadsDir);
+        if (privacyOpts) {
+            ocrText = studentPrivacy.redactText(ocrText, privacyOpts.username);
+        }
+
+        const knowledgeText = getAgentKnowledgeText(agent);
+        const isFirstMessage = history.length === 0;
+        const systemPrompt = buildAgentChatSystemPrompt(agent, knowledgeText, isFirstMessage);
+        const visionConfig = getVisionModelConfig();
+        if (!visionConfig || !visionConfig.url || !visionConfig.key) {
+            return res.status(503).json({
+                error: '未配置智谱 API：请在 .env 中设置 ZHIPU_API_KEY 与 ZHIPU_API_URL'
+            });
+        }
+
+        const visionFallbackConfig = getVisionModelFallbackConfig();
+        const textModelKey = getQuestionTextModelKey();
+        const visionResult = await answerQuestionWithVision({
+            visionConfig,
+            visionFallbackConfig,
+            systemPrompt,
+            userText,
+            ocrText,
+            imageUrl,
+            buildUserText: buildVisionUserText,
+            fallbackTextLLM: async (messages) => {
+                try {
+                    return await callLLM(messages, textModelKey, privacyOpts);
+                } catch (err) {
+                    console.error(`题目解答文本模型 ${textModelKey} 失败，回退智能体基座:`, err.message);
+                    return callLLM(messages, agent.baseModel, privacyOpts);
+                }
+            }
+        });
+
+        let reply = await finalizeAssistantReply(
+            visionResult.reply,
+            agent,
+            visionResult.usedVision ? textModelKey : agent.baseModel,
+            privacyOpts
+        );
+
+        if (agent.enableCoop && agent.coopModel && !visionResult.usedVision) {
+            try {
+                const coopMessages = [
+                    { role: 'system', content: buildCoopPolishSystemPrompt(agent) },
+                    { role: 'user', content: reply }
+                ];
+                reply = await finalizeAssistantReply(
+                    await callLLM(coopMessages, agent.coopModel, privacyOpts),
+                    agent,
+                    agent.coopModel,
+                    privacyOpts
+                );
+            } catch (err) {
+                console.error('题目解答协同润色失败:', err.message);
+            }
+        }
+
+        const historyUserContent = buildHistoryUserContent(userText, ocrText, imageUrl);
+        await recordStudentChatMetrics(req, agent, {
+            userMsgLen: historyUserContent.length,
+            replyLen: (reply || '').length,
+            messageCount: 1,
+            isVoice: false
+        });
+
+        res.json({
+            reply,
+            ocrText,
+            imageUrl: imageUrl || null,
+            imageHost,
+            usedVision: visionResult.usedVision,
+            visionModel: visionResult.visionModel || null,
+            visionError: visionResult.visionError || null,
+            historyUserContent
+        });
+    } catch (error) {
+        console.error('题目图片解答失败:', error.message);
+        const status = error.response && error.response.status;
+        let msg = error.message || '题目图片处理失败';
+        if (status === 525) {
+            msg = '视觉服务 SSL 连接失败(525)，已改为本地图片传输；请重试或检查网络';
+        }
+        res.status(500).json({ error: msg });
+    } finally {
+        safeUnlink(tempPathToClean);
+    }
+});
+
+// ---------- 教师：学生账号管理 API ----------
 function requireTeacher(req, res) {
     if (req.user.role !== 'teacher') {
-        res.status(403).json({ error: '仅教师可查看学情分析' });
+        res.status(403).json({ error: '仅教师可执行此操作' });
         return false;
     }
     return true;
 }
+
+app.get('/api/admin/students', verifyToken, (req, res) => {
+    try {
+        if (!requireTeacher(req, res)) return;
+        const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+        let students = userAdmin.listStudents(getUsers());
+        if (q) {
+            students = students.filter((s) => {
+                return (s.username || '').toLowerCase().includes(q) ||
+                    (s.email || '').toLowerCase().includes(q) ||
+                    String(s.id).includes(q);
+            });
+        }
+        res.json({ students, total: students.length });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.patch('/api/admin/students/:id', verifyToken, (req, res) => {
+    try {
+        if (!requireTeacher(req, res)) return;
+        if (typeof req.body.disabled !== 'boolean') {
+            return res.status(400).json({ error: '请提供 disabled 字段（true/false）' });
+        }
+        const users = getUsers();
+        const result = userAdmin.setStudentDisabled(users, req.params.id, req.body.disabled);
+        if (!result.ok) {
+            return res.status(result.status || 400).json({ error: result.message });
+        }
+        saveUsers(users);
+        res.json({
+            success: true,
+            message: req.body.disabled ? '已禁用该学生账号' : '已恢复该学生账号',
+            student: result.user
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/admin/students/:id/reset-password', verifyToken, (req, res) => {
+    try {
+        if (!requireTeacher(req, res)) return;
+        const users = getUsers();
+        const result = userAdmin.resetStudentPassword(users, req.params.id, req.body.password);
+        if (!result.ok) {
+            return res.status(result.status || 400).json({ error: result.message });
+        }
+        saveUsers(users);
+        res.json({
+            success: true,
+            message: '密码已重置',
+            student: result.user
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/admin/students/:id', verifyToken, (req, res) => {
+    try {
+        if (!requireTeacher(req, res)) return;
+        const users = getUsers();
+        const studentId = req.params.id;
+        const result = userAdmin.deleteStudent(users, studentId);
+        if (!result.ok) {
+            return res.status(result.status || 400).json({ error: result.message });
+        }
+        saveUsers(users);
+
+        const eventsRemoved = learningAnalytics.purgeEventsForUser(studentId);
+        const sessionsRemoved = chatSessions.clearAllForUser(studentId);
+        const voiceRemoved = voiceRecordings.deleteAllForUser(studentId);
+
+        res.json({
+            success: true,
+            message: '学生账号已删除',
+            student: result.user,
+            cleanup: {
+                learningEvents: eventsRemoved,
+                chatSessions: sessionsRemoved,
+                voiceFiles: voiceRemoved
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ---------- 学情分析 API（须在 static 之前注册） ----------
 
 app.post('/api/analytics/session', verifyToken, (req, res) => {
     try {
@@ -927,6 +1695,49 @@ app.post('/api/analytics/batch', verifyToken, (req, res) => {
         res.json(learningAnalytics.getBatchStats(userIds, users, agents, days));
     } catch (err) {
         res.status(500).json({ error: err.message });
+    }
+});
+
+function buildWeeklyReportForUser(user, days) {
+    const users = getUsers();
+    const agents = readJSON(agentsFile, defaultAgents);
+    const events = readJSON(learningEventsFile, { events: [] }).events || [];
+    return weeklyReport.buildStudentWeeklyReport(user.id, users, agents, { days, events });
+}
+
+app.get('/api/analytics/my-weekly-report', verifyToken, (req, res) => {
+    try {
+        if (req.user.role !== 'student') {
+            return res.status(403).json({ error: '仅学生可查看学习周报' });
+        }
+        const days = parseInt(req.query.days, 10) || 7;
+        const report = buildWeeklyReportForUser(req.user, days);
+        if (!report) return res.status(404).json({ error: '无法生成周报' });
+        res.json(report);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.get('/api/analytics/my-weekly-report.pdf', verifyToken, async (req, res) => {
+    try {
+        if (req.user.role !== 'student') {
+            return res.status(403).json({ error: '仅学生可导出学习周报' });
+        }
+        const days = parseInt(req.query.days, 10) || 7;
+        const report = buildWeeklyReportForUser(req.user, days);
+        if (!report) return res.status(404).json({ error: '无法生成周报' });
+
+        const pdfBuffer = await generateWeeklyReportPdf(report);
+        const safeName = (report.student.username || 'student').replace(/[^\w\u4e00-\u9fa5-]/g, '_');
+        const filename = `学习周报_${safeName}_${report.periodLabel.replace(/\s/g, '')}.pdf`;
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
+        res.send(pdfBuffer);
+    } catch (err) {
+        console.error('导出学习周报 PDF 失败:', err.message);
+        res.status(500).json({ error: err.message || 'PDF 生成失败' });
     }
 });
 
@@ -1022,6 +1833,11 @@ function getEnglishPhonetic(word) {
     return phonetics[word.toLowerCase()] || `/${word.toLowerCase()}/`;
 }
 
+ensurePublicUploadDir();
+app.use(
+    '/public-uploads',
+    express.static(path.join(__dirname, 'data', 'public-uploads'), { maxAge: '7d' })
+);
 app.use(express.static('public'));
 
 app.use((req, res) => {
@@ -1034,5 +1850,15 @@ app.use((req, res) => {
 app.listen(PORT, () => {
     console.log(`🚀 平台已启动: http://localhost:${PORT}`);
     console.log('📚 知识库文件目录:', kbFilesDir);
+    const visionCfg = getVisionModelConfig();
+    const textCfg = getQuestionTextModelConfig();
+    console.log(
+        '📷 题目拍照: 图床',
+        (process.env.QUESTION_IMAGE_HOSTS || 'smms,remit,imgbb,public'),
+        '→ 视觉',
+        visionCfg && visionCfg.model ? visionCfg.model : '未配置',
+        '| 文本:',
+        textCfg && textCfg.model ? textCfg.model : '未配置'
+    );
     console.log('已注册的模型:', Object.keys(modelConfig).filter(k => modelConfig[k].url && modelConfig[k].key));
 });

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学习周报 - 智教未来</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="stylesheet" href="css/report.css">
+</head>
+<body>
+<div class="toast-container" id="toastContainer"></div>
+<header class="report-header">
+    <div class="report-header-left">
+        <a href="chat.html" class="back-link">← 返回对话</a>
+        <h1>📊 我的学习周报</h1>
+        <p class="report-sub" id="reportPeriod">加载中…</p>
+    </div>
+    <div class="report-header-actions">
+        <select id="reportDays" class="report-days-select" aria-label="统计天数">
+            <option value="7" selected>近 7 天</option>
+            <option value="14">近 14 天</option>
+        </select>
+        <button type="button" id="exportPdfBtn" class="btn-export-pdf">导出 PDF 学习报告</button>
+    </div>
+</header>
+
+<main class="report-main" id="reportMain">
+    <div class="report-loading" id="reportLoading">正在生成学习周报…</div>
+</main>
+
+<script src="js/report.js"></script>
+</body>
+</html>

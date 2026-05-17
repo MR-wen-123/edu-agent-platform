@@ -7,10 +7,11 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/analytics.css">
+    <link rel="stylesheet" href="css/profile.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
-<body class="analytics-page">
+<body class="analytics-page app-layout">
 <div class="toast-container" id="toastContainer"></div>
 <div id="studentRowTooltip" class="student-row-tooltip hidden" role="tooltip" aria-hidden="true"></div>
 <div class="app-container">
@@ -23,6 +24,7 @@
         <nav class="nav-menu">
             <a class="nav-item nav-link" href="index.html"><span class="nav-emoji" aria-hidden="true">🤖</span><span class="nav-label">智能体中心</span></a>
             <a class="nav-item nav-link" href="index.html?tab=knowledge"><span class="nav-emoji" aria-hidden="true">📚</span><span class="nav-label">知识库工坊</span></a>
+            <a class="nav-item nav-link" href="students.html"><span class="nav-emoji" aria-hidden="true">👥</span><span class="nav-label">学生管理</span></a>
             <div class="nav-item active"><span class="nav-emoji" aria-hidden="true">📊</span><span class="nav-label">学情分析</span></div>
         </nav>
         <div class="sidebar-footer">
@@ -33,7 +35,7 @@
     <main class="main-content analytics-main">
         <header class="header-bar analytics-header">
             <div class="page-title">
-                <h2>📊 学情分析中心</h2>
+                <h2 id="pageTitle">📊 学情分析中心</h2>
                 <p class="page-subtitle">学情概况、学习趋势、热情与时长 · 支持全表浏览与批量统计</p>
             </div>
             <div class="header-right">
@@ -43,6 +45,8 @@
                         <div id="userName">—</div>
                         <div id="userRole" class="role-badge teacher">教师</div>
                     </div>
+                    <button type="button" class="btn-icon-settings" id="settingsBtn" title="个人设置" aria-label="个人设置">⚙️</button>
+                    <button type="button" class="btn-icon-logout" id="logoutBtn" title="退出登录" aria-label="退出登录">🚪</button>
                 </div>
             </div>
         </header>
@@ -161,6 +165,10 @@
                             <button type="button" class="btn-pagination" id="prevPageBtn" disabled>上一页</button>
                             <span class="pagination-pages" id="pageIndicator">1 / 1</span>
                             <button type="button" class="btn-pagination" id="nextPageBtn" disabled>下一页</button>
+                            <label class="pagination-jump" for="tablePageJumpInput">跳至</label>
+                            <input type="number" class="pagination-jump-input" id="tablePageJumpInput" min="1" value="1" aria-label="页码">
+                            <span class="pagination-jump-suffix">页</span>
+                            <button type="button" class="btn-pagination" id="tablePageJumpBtn">跳转</button>
                         </div>
                     </div>
                 </div>
@@ -176,8 +184,47 @@
                 </div>
             </section>
         </div>
+        <div class="main-view settings-view hidden" id="viewSettings">
+            <div class="settings-panel">
+                <div class="settings-panel-body">
+                    <dl class="settings-readonly">
+                        <dt>用户名</dt>
+                        <dd id="profileUsernameText">—</dd>
+                        <dt>身份</dt>
+                        <dd id="profileRole">—</dd>
+                    </dl>
+                    <form id="profileForm" class="settings-form" autocomplete="on">
+                        <p class="settings-section-title">联系邮箱</p>
+                        <div class="form-group">
+                            <label for="profileEmail">邮箱</label>
+                            <input type="email" id="profileEmail" name="email" placeholder="选填" autocomplete="email">
+                        </div>
+                        <p class="settings-section-title">修改密码</p>
+                        <p class="settings-hint">留空新密码则仅更新邮箱。保存时需输入当前密码。</p>
+                        <div class="form-group">
+                            <label for="profileCurrentPassword">当前密码</label>
+                            <input type="password" id="profileCurrentPassword" name="currentPassword" autocomplete="current-password" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="profileNewPassword">新密码</label>
+                            <input type="password" id="profileNewPassword" name="newPassword" autocomplete="new-password" placeholder="不修改请留空">
+                        </div>
+                        <div class="form-group">
+                            <label for="profileConfirmPassword">确认新密码</label>
+                            <input type="password" id="profileConfirmPassword" name="confirmPassword" autocomplete="new-password" placeholder="不修改请留空">
+                        </div>
+                        <div class="settings-actions">
+                            <button type="submit" class="btn-blue" id="saveProfileBtn">保存修改</button>
+                        </div>
+                    </form>
+                    <input type="hidden" id="profileUsername" aria-hidden="true">
+                </div>
+            </div>
+        </div>
     </main>
 </div>
+<script src="js/sidebar.js"></script>
+<script src="js/profile.js"></script>
 <script src="js/analytics.js"></script>
 </body>
 </html>

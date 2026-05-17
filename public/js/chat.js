@@ -12,6 +12,242 @@ var currentAgentId = null;
 var agentIconMap = { "1": "📜", "2": "🎓", "3": "🗣️", "1778778615423": "✏️" };
 var learningSessionStart = 0;
 var learningSessionAgent = null;
+var TEACHING_TOOL_SCENE = '教学辅助工具';
+var displayLog = [];
+var saveChatTimer = null;
+
+function nowTimestamp() {
+    return new Date().toISOString();
+}
+
+function formatMessageTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var now = new Date();
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    var hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    var dayStart = function (dt) {
+        return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+    };
+    var diffDays = Math.round((dayStart(now) - dayStart(d)) / 86400000);
+    if (diffDays === 0) return '今天 ' + hm;
+    if (diffDays === 1) return '昨天 ' + hm;
+    if (d.getFullYear() === now.getFullYear()) {
+        return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm;
+    }
+    return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm;
+}
+
+function messageTimeHtml(ts) {
+    if (!ts) return '';
+    var label = formatMessageTime(ts);
+    if (!label) return '';
+    return '<time class="message-time" datetime="' + escapeHtml(ts) + '">' + escapeHtml(label) + '</time>';
+}
+
+function scheduleSaveChatSession() {
+    if (!agent || !currentAgentId) return;
+    if (saveChatTimer) clearTimeout(saveChatTimer);
+    saveChatTimer = setTimeout(function () {
+        saveChatTimer = null;
+        persistChatSession();
+    }, 400);
+}
+
+function persistChatSession() {
+    if (!agent || !currentAgentId) return Promise.resolve();
+    var token = getToken();
+    var headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = token;
+    return fetch(API_BASE + '/chat/sessions/' + encodeURIComponent(agent.id), {
+        method: 'PUT',
+        headers: headers,
+        body: JSON.stringify({
+            messages: conversationHistory,
+            display: displayLog
+        })
+    }).catch(function (err) {
+        console.warn('保存对话失败:', err.message);
+    });
+}
+
+async function fetchChatSession(agentId) {
+    var token = getToken();
+    var headers = {};
+    if (token) headers.Authorization = token;
+    var res = await fetch(API_BASE + '/chat/sessions/' + encodeURIComponent(agentId), { headers: headers });
+    if (res.status === 401) {
+        deleteCookie('user');
+        window.location.href = 'login.html';
+        return null;
+    }
+    if (!res.ok) return null;
+    return res.json();
+}
+
+async function clearChatSessionOnServer(agentId) {
+    var token = getToken();
+    var headers = {};
+    if (token) headers.Authorization = token;
+    await fetch(API_BASE + '/chat/sessions/' + encodeURIComponent(agentId), {
+        method: 'DELETE',
+        headers: headers
+    });
+}
+
+function speechFeedbackHtml(speechAnalysis) {
+    if (!speechAnalysis) return '';
+    var html = '<div class="speech-feedback speech-feedback--user">';
+    html += '<div class="speech-feedback-title">发音反馈</div>';
+    html += '<span class="speech-score">评分 ' + speechAnalysis.score + ' 分</span>';
+    if (speechAnalysis.corrections && speechAnalysis.corrections.length > 0) {
+        html += '<br><strong>纠正建议:</strong>';
+        speechAnalysis.corrections.forEach(function (c) {
+            html += '<br><span class="speech-correction">"' + escapeHtml(c.original) + '"</span> → <span class="speech-suggestion">"' + escapeHtml(c.corrected) + '"</span>';
+        });
+    }
+    if (speechAnalysis.suggestions && speechAnalysis.suggestions.length > 0) {
+        html += '<br><strong>改进建议:</strong> ' + escapeHtml(speechAnalysis.suggestions.join('；'));
+    }
+    html += '</div>';
+    return html;
+}
+
+function voiceRecordingPlayUrl(audioId) {
+    if (!audioId) return '';
+    return API_BASE + '/chat/voice/' + encodeURIComponent(audioId);
+}
+
+function renderBotMessageUI(text, speechAnalysis, ts) {
+    var container = document.getElementById('chatMessages');
+    var div = document.createElement('div');
+    div.className = 'message bot-message';
+    var content = '<div class="message-content">';
+    content += '<div class="message-bubble">' + escapeHtml(text) + '</div>';
+    content += messageTimeHtml(ts);
+    content += '</div>';
+    if (speechAnalysis) {
+        content += speechFeedbackHtml(speechAnalysis).replace(' speech-feedback--user', '');
+    }
+    content += '<button class="voice-msg-btn" data-text="' + escapeHtml(text) + '">朗读</button>';
+    div.innerHTML = content;
+    container.appendChild(div);
+    container.scrollTop = container.scrollHeight;
+}
+
+function renderUserMessageUI(text, isVoice, ts, audioId, speechAnalysis) {
+    var container = document.getElementById('chatMessages');
+    var div = document.createElement('div');
+    div.className = 'message user-message';
+    var html = '<div class="message-content message-content--user">';
+    html += '<div class="message-bubble">' + escapeHtml(text) + '</div>';
+    html += messageTimeHtml(ts);
+    html += '</div>';
+    if (isVoice && speechAnalysis) {
+        html += speechFeedbackHtml(speechAnalysis);
+    }
+    if (isVoice) {
+        var playUrl = audioId ? voiceRecordingPlayUrl(audioId) : (currentAudioUrl || '');
+        html += '<div class="voice-message-meta">';
+        html += '<div class="input-method-tag"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg> 语音消息</div>';
+        if (playUrl) {
+            html += '<button type="button" class="voice-msg-btn replay-btn" data-audio="' + escapeHtml(playUrl) + '" data-text="' + escapeHtml(text) + '">回听录音</button>';
+        }
+        html += '</div>';
+    }
+    div.innerHTML = html;
+    container.appendChild(div);
+    container.scrollTop = container.scrollHeight;
+}
+
+function renderUserImageUI(hostedUrl, noteText, ts) {
+    var container = document.getElementById('chatMessages');
+    var div = document.createElement('div');
+    div.className = 'message user-message';
+    var html = '<div class="message-content message-content--user message-content--image">';
+    if (hostedUrl) {
+        html += '<img class="question-image-preview" src="' + escapeHtml(hostedUrl) + '" alt="题目图片">';
+    }
+    html += '<div class="question-image-tag">📷 题目图片</div>';
+    if (hostedUrl) {
+        html += '<a class="question-image-hosted-link" href="' + escapeHtml(hostedUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(hostedUrl) + '</a>';
+    }
+    if (noteText) {
+        html += '<div class="message-bubble">' + escapeHtml(noteText) + '</div>';
+    }
+    html += messageTimeHtml(ts);
+    html += '</div>';
+    div.innerHTML = html;
+    container.appendChild(div);
+    container.scrollTop = container.scrollHeight;
+}
+
+function renderDisplayItem(item) {
+    if (!item) return;
+    var ts = item.at || null;
+    if (item.role === 'user' && item.type === 'image') {
+        renderUserImageUI(item.hostedUrl || '', item.note || '', ts);
+    } else if (item.role === 'user') {
+        renderUserMessageUI(
+            item.text || '',
+            !!item.isVoice,
+            ts,
+            item.audioId || '',
+            item.speechAnalysis || null
+        );
+    } else if (item.role === 'assistant') {
+        renderBotMessageUI(item.text || '', item.speechAnalysis || null, ts);
+    }
+}
+
+function restoreChatFromSession(session) {
+    var container = document.getElementById('chatMessages');
+    if (!container) return false;
+    if (!session || !session.messages || !session.messages.length) return false;
+
+    container.innerHTML = '';
+    conversationHistory = session.messages.slice();
+    displayLog = Array.isArray(session.display) && session.display.length
+        ? session.display.slice()
+        : [];
+
+    if (displayLog.length) {
+        displayLog.forEach(renderDisplayItem);
+    } else {
+        conversationHistory.forEach(function (m) {
+            if (m.role === 'user') renderUserMessageUI(m.content, false);
+            else if (m.role === 'assistant') renderBotMessageUI(m.content, null);
+        });
+    }
+    initVoiceButtons();
+    container.scrollTop = container.scrollHeight;
+    return true;
+}
+
+function showAgentWelcome() {
+    var container = document.getElementById('chatMessages');
+    if (container) container.innerHTML = '';
+    conversationHistory = [];
+    displayLog = [];
+    var welcome = (agent.welcomeMsg && agent.welcomeMsg.trim())
+        ? agent.welcomeMsg
+        : '您好！我是您的智能体助手，请问有什么可以帮助您？';
+    addBotMessage(welcome, null, true);
+}
+
+async function clearCurrentChat() {
+    if (!agent || !currentAgentId) return;
+    if (!window.confirm('确定清空与当前智能体的对话记录吗？')) return;
+    stopSpeechPlayback();
+    await clearChatSessionOnServer(agent.id);
+    var container = document.getElementById('chatMessages');
+    if (container) container.innerHTML = '';
+    conversationHistory = [];
+    displayLog = [];
+    showAgentWelcome();
+    showToast('对话已清空', 'info');
+}
 
 function postLearningSession(payload) {
     var user = getUser();
@@ -98,6 +334,308 @@ function getQueryParam(param) {
     return new URLSearchParams(window.location.search).get(param);
 }
 
+function showToast(message, type) {
+    type = type || 'info';
+    var container = document.getElementById('toastContainer');
+    if (!container) return;
+    var toast = document.createElement('div');
+    toast.className = 'toast ' + type;
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(function () { toast.classList.add('show'); }, 10);
+    setTimeout(function () {
+        toast.classList.remove('show');
+        setTimeout(function () { toast.remove(); }, 300);
+    }, 2800);
+}
+
+function isTeachingToolScene(agentItem) {
+    if (!agentItem || !agentItem.sceneCat) return false;
+    var cat = String(agentItem.sceneCat).trim();
+    if (cat === TEACHING_TOOL_SCENE) return true;
+    return /教学辅助/.test(cat);
+}
+
+var VOICE_INTERACTION_PATTERN = /语音|口语|录音|发音|听说|跟读|对练|英语口语|voice|speech|oral|speaking|pronunciation|dictation/i;
+
+function agentCapabilityText(agentItem) {
+    if (!agentItem) return '';
+    return [agentItem.name, agentItem.sceneCat, agentItem.systemPrompt, agentItem.workflow, agentItem.welcomeMsg]
+        .filter(Boolean)
+        .join('\n');
+}
+
+function isVoiceInteractionAgent(agentItem) {
+    return VOICE_INTERACTION_PATTERN.test(agentCapabilityText(agentItem));
+}
+
+function resetVoiceInputButtonUI() {
+    var voiceBtn = document.getElementById('voiceInputBtn');
+    if (!voiceBtn) return;
+    var micSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
+    voiceBtn.classList.remove('recording');
+    voiceBtn.innerHTML = micSvg;
+    var input = document.getElementById('messageInput');
+    if (input) input.placeholder = '输入您的问题...';
+}
+
+function finalizeVoiceRecording() {
+    return new Promise(function (resolve) {
+        var done = function () {
+            voiceCaptureFinalizing = false;
+            resetVoiceInputButtonUI();
+            resolve(pendingVoiceBlob || null);
+        };
+        if (!isRecording && !(mediaRecorder && mediaRecorder.state === 'recording')) {
+            done();
+            return;
+        }
+        voiceCaptureFinalizing = true;
+        isRecording = false;
+        if (recognition) {
+            try { recognition.stop(); } catch (e) { /* ignore */ }
+        }
+        stopAudioRecording(done);
+    });
+}
+
+function stopVoiceRecordingIfActive() {
+    if (!isRecording && !(mediaRecorder && mediaRecorder.state === 'recording')) return Promise.resolve();
+    return finalizeVoiceRecording();
+}
+
+function updateVoiceInputUI() {
+    var showVoice = agent && isVoiceInteractionAgent(agent);
+    var langSelect = document.getElementById('speechLang');
+    var voiceBtn = document.getElementById('voiceInputBtn');
+
+    if (!showVoice) {
+        stopVoiceRecordingIfActive();
+        if (langSelect) langSelect.classList.add('hidden');
+        if (voiceBtn) voiceBtn.classList.add('hidden');
+        isEnglishAgent = false;
+        return;
+    }
+
+    if (langSelect) langSelect.classList.remove('hidden');
+    if (voiceBtn) voiceBtn.classList.remove('hidden');
+
+    isEnglishAgent = /英语|English/i.test(agentCapabilityText(agent)) || /口语/.test(agent.name || '');
+    if (langSelect) {
+        if (isEnglishAgent) {
+            langSelect.value = 'en-US';
+            langSelect.disabled = true;
+        } else {
+            langSelect.value = 'zh-CN';
+            langSelect.disabled = false;
+        }
+    }
+}
+
+function updateQuestionUploadUI() {
+    var wrap = document.getElementById('questionUploadWrap');
+    if (!wrap) return;
+    var user = getUser();
+    var show = user && user.role === 'student' && agent && isTeachingToolScene(agent);
+    wrap.classList.toggle('hidden', !show);
+}
+
+function addUserImageMessage(previewUrl, noteText, hostedUrl, ts) {
+    renderUserImageUI(hostedUrl || previewUrl || '', noteText || '', ts || nowTimestamp());
+}
+
+function setQuestionUploadBusy(busy) {
+    var uploadBtn = document.getElementById('questionUploadBtn');
+    var linkBtn = document.getElementById('questionLinkBtn');
+    var sendBtn = document.getElementById('sendBtn');
+    if (uploadBtn) uploadBtn.disabled = busy;
+    if (linkBtn) linkBtn.disabled = busy;
+    if (sendBtn) sendBtn.disabled = busy;
+}
+
+async function sendQuestionImageUrl(imageUrl, previewUrl, noteText) {
+    if (!imageUrl || !agent || isSending) return;
+    isSending = true;
+    stopSpeechPlayback();
+    var imgTs = nowTimestamp();
+    addUserImageMessage(previewUrl || imageUrl, noteText, imageUrl, imgTs);
+    displayLog.push({ role: 'user', type: 'image', hostedUrl: imageUrl, note: noteText || '', at: imgTs });
+    document.getElementById('messageInput').value = '';
+    showTyping();
+    setQuestionUploadBusy(true);
+
+    var blobUrl = previewUrl && previewUrl.indexOf('blob:') === 0 ? previewUrl : null;
+
+    try {
+        var token = getToken();
+        var response = await fetch(API_BASE + '/chat/question-image', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: token || ''
+            },
+            body: JSON.stringify({
+                agentId: agent.id,
+                message: noteText,
+                messages: conversationHistory,
+                imageUrl: imageUrl
+            })
+        });
+
+        if (response.status === 401) {
+            deleteCookie('user');
+            window.location.href = 'login.html';
+            return;
+        }
+
+        var data = await response.json().catch(function () { return {}; });
+        if (!response.ok) {
+            if (response.status === 404 && data.error === '接口不存在') {
+                throw new Error('服务端未加载题目拍照接口，请在项目目录执行 npm run restart 或重启 node server.js');
+            }
+            throw new Error(data.error || '题目图片上传失败');
+        }
+
+        var historyContent = data.historyUserContent || ('[学生上传了题目图片]' + (noteText ? '\n' + noteText : ''));
+        conversationHistory.push({ role: 'user', content: historyContent });
+        hideTyping();
+        addBotMessage(data.reply, null);
+
+        if (data.usedVision === false && data.visionError) {
+            showToast('已使用 OCR + glm-4-flash-250414 文字作答', 'info');
+        } else if (data.usedVision && data.visionModel) {
+            showToast('图床已就绪，' + data.visionModel + ' 已完成视觉理解', 'success');
+        } else {
+            showToast('题目已提交解答', 'success');
+        }
+    } catch (err) {
+        hideTyping();
+        addBotMessage('题目图片处理失败：' + err.message, null);
+        showToast(err.message, 'error');
+    } finally {
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        isSending = false;
+        setQuestionUploadBusy(false);
+        var fileInput = document.getElementById('questionImageInput');
+        if (fileInput) fileInput.value = '';
+    }
+}
+
+async function sendQuestionImage(file) {
+    if (!file || !agent || isSending) return;
+    isSending = true;
+    stopSpeechPlayback();
+
+    var noteText = document.getElementById('messageInput').value.trim();
+    var previewUrl = URL.createObjectURL(file);
+    document.getElementById('messageInput').value = '';
+    showTyping();
+    showToast('正在上传图床并解题…', 'info');
+    setQuestionUploadBusy(true);
+
+    try {
+        var token = getToken();
+        var formData = new FormData();
+        formData.append('image', file);
+        formData.append('agentId', agent.id);
+        formData.append('message', noteText);
+        formData.append('messages', JSON.stringify(conversationHistory));
+
+        var response = await fetch(API_BASE + '/chat/question-image', {
+            method: 'POST',
+            headers: token ? { Authorization: token } : {},
+            body: formData
+        });
+
+        if (response.status === 401) {
+            deleteCookie('user');
+            window.location.href = 'login.html';
+            return;
+        }
+
+        var data = await response.json().catch(function () { return {}; });
+        if (!response.ok) {
+            if (response.status === 404 && data.error === '接口不存在') {
+                throw new Error('服务端未加载题目拍照接口，请重启 node server.js');
+            }
+            throw new Error(data.error || '题目图片处理失败');
+        }
+
+        var hostedUrl = data.imageUrl || null;
+        var imgTs = nowTimestamp();
+        addUserImageMessage(hostedUrl || previewUrl, noteText, hostedUrl, imgTs);
+        displayLog.push({ role: 'user', type: 'image', hostedUrl: hostedUrl || '', note: noteText || '', at: imgTs });
+
+        var historyContent = data.historyUserContent || ('[学生上传了题目图片]' + (noteText ? '\n' + noteText : ''));
+        conversationHistory.push({ role: 'user', content: historyContent });
+        hideTyping();
+        addBotMessage(data.reply, null);
+
+        if (data.usedVision === false && data.visionError) {
+            showToast('已使用 OCR + glm-4-flash-250414 文字作答', 'info');
+        } else if (data.usedVision && data.visionModel) {
+            var hostHint = data.imageHost ? '（' + data.imageHost + '）' : '';
+            showToast('图床链接已用于 ' + data.visionModel + ' 视觉解题' + hostHint, 'success');
+        } else {
+            showToast('题目已提交解答', 'success');
+        }
+    } catch (err) {
+        hideTyping();
+        addBotMessage('题目图片处理失败：' + err.message, null);
+        showToast(err.message, 'error');
+    } finally {
+        URL.revokeObjectURL(previewUrl);
+        isSending = false;
+        setQuestionUploadBusy(false);
+        var fileInput = document.getElementById('questionImageInput');
+        if (fileInput) fileInput.value = '';
+    }
+}
+
+function promptQuestionImageLink() {
+    if (!agent || isSending) return;
+    var remitPage = (typeof RemitUpload !== 'undefined' && RemitUpload.REMIT_PAGE) ? RemitUpload.REMIT_PAGE : 'https://img.remit.ee/zh-CN';
+    var raw = window.prompt('请粘贴 img.remit.ee 图片 HTTPS 链接\n（也可先在 ' + remitPage + ' 上传后复制）', '');
+    if (!raw || !String(raw).trim()) return;
+    sendQuestionImageUrl(String(raw).trim(), null, document.getElementById('messageInput').value.trim());
+}
+
+function initQuestionUpload() {
+    var wrap = document.getElementById('questionUploadWrap');
+    var fileInput = document.getElementById('questionImageInput');
+    var uploadBtn = document.getElementById('questionUploadBtn');
+    var linkBtn = document.getElementById('questionLinkBtn');
+    if (!wrap || !fileInput || !uploadBtn) return;
+
+    uploadBtn.addEventListener('click', function () {
+        if (!agent || !isTeachingToolScene(agent)) return;
+        fileInput.click();
+    });
+
+    if (linkBtn) {
+        linkBtn.addEventListener('click', function () {
+            if (!agent || !isTeachingToolScene(agent)) return;
+            promptQuestionImageLink();
+        });
+    }
+
+    fileInput.addEventListener('change', function () {
+        var file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        if (!/^image\//i.test(file.type)) {
+            showToast('请选择图片文件', 'error');
+            fileInput.value = '';
+            return;
+        }
+        if (file.size > 20 * 1024 * 1024) {
+            showToast('图片不能超过 20MB', 'error');
+            fileInput.value = '';
+            return;
+        }
+        sendQuestionImage(file);
+    });
+}
+
 /* 加载指定智能体数据并初始化对话 */
 async function loadAgent(agentId) {
     var token = getToken();
@@ -118,29 +656,20 @@ async function loadAgent(agentId) {
     if (agent) {
         document.getElementById('agentName').innerText = agent.name;
         
-        isEnglishAgent = agent.name.indexOf('英语') !== -1 || agent.systemPrompt.indexOf('English') !== -1 || agent.systemPrompt.indexOf('口语') !== -1;
-        
-        var langSelect = document.getElementById('speechLang');
-        if (isEnglishAgent) {
-            langSelect.value = 'en-US';
-            langSelect.disabled = true;
+        updateVoiceInputUI();
+
+        var saved = await fetchChatSession(agentId);
+        if (saved && saved.messages && saved.messages.length > 0) {
+            restoreChatFromSession(saved);
         } else {
-            langSelect.value = 'zh-CN';
-            langSelect.disabled = false;
-        }
-        
-        // 替换默认欢迎语
-        var container = document.getElementById('chatMessages');
-        if (container) {
-            container.innerHTML = '';
-        }
-        conversationHistory = [];
-        if (agent.welcomeMsg && agent.welcomeMsg.trim()) {
-            addBotMessage(agent.welcomeMsg, null, true);
-        } else {
-            addBotMessage('您好！我是您的智能体助手，请问有什么可以帮助您？', null, true);
+            showAgentWelcome();
         }
         startLearningSession();
+        updateQuestionUploadUI();
+    } else {
+        agent = null;
+        updateVoiceInputUI();
+        updateQuestionUploadUI();
     }
 }
 
@@ -163,6 +692,17 @@ function renderSidebar() {
     list.querySelectorAll('.sidebar-agent').forEach(function(item) {
         item.addEventListener('click', function() {
             var id = this.dataset.id;
+            if (typeof isProfileSettingsOpen === 'function' && isProfileSettingsOpen()) {
+                if (typeof closeProfileSettings === 'function') {
+                    closeProfileSettings({ skipRestore: true, force: true });
+                }
+                if (id !== currentAgentId) {
+                    switchAgent(id);
+                } else {
+                    renderSidebar();
+                }
+                return;
+            }
             if (id !== currentAgentId) {
                 switchAgent(id);
             }
@@ -171,11 +711,16 @@ function renderSidebar() {
 }
 
 /* 切换到另一个智能体 */
-function switchAgent(agentId) {
+async function switchAgent(agentId) {
     stopSpeechPlayback();
+    await stopVoiceRecordingIfActive();
+    if (saveChatTimer) {
+        clearTimeout(saveChatTimer);
+        saveChatTimer = null;
+    }
+    await persistChatSession();
     endLearningSession();
-    loadAgent(agentId);
-    // 更新URL参数
+    await loadAgent(agentId);
     var url = new URL(window.location);
     url.searchParams.set('agentId', agentId);
     window.history.replaceState({}, '', url);
@@ -188,9 +733,13 @@ var autoVoiceToken = 0;
 var currentSpeakingBtn = null;
 var cachedSpeechVoices = [];
 var currentAudioUrl = null;
+var pendingVoiceBlob = null;
 var currentAudio = null;
+var currentReplayBtn = null;
+var recordingStream = null;
 var mediaRecorder = null;
 var audioChunks = [];
+var voiceCaptureFinalizing = false;
 
 /* 加载系统 TTS 音色列表（Chrome 需异步触发 voiceschanged） */
 function refreshSpeechVoices() {
@@ -270,6 +819,29 @@ function stopSpeechPlayback() {
         currentSpeakingBtn = null;
     }
 }
+
+/* 停止全部语音：TTS、回听音频，并重置消息区朗读按钮 */
+function stopAllChatVoicePlayback() {
+    stopSpeechPlayback();
+    if (currentAudio) {
+        currentAudio.pause();
+        currentAudio.currentTime = 0;
+        currentAudio = null;
+    }
+    currentReplayBtn = null;
+    document.querySelectorAll('#chatMessages .voice-msg-btn').forEach(function (btn) {
+        var label = btn.getAttribute('data-label');
+        if (label) {
+            btn.innerHTML = label;
+        } else if (btn.classList.contains('replay-btn')) {
+            btn.innerHTML = '回听';
+        } else {
+            btn.innerHTML = '朗读';
+        }
+    });
+}
+
+window.stopChatVoicePlayback = stopAllChatVoicePlayback;
 
 function finishSpeechPlayback(sessionId) {
     if (sessionId !== speechSessionId) return;
@@ -430,17 +1002,44 @@ function splitTextByLanguage(text) {
     return parts;
 }
 
+function releaseRecordingStream() {
+    if (recordingStream) {
+        recordingStream.getTracks().forEach(function (t) { t.stop(); });
+        recordingStream = null;
+    }
+}
+
 /* 开始音频录制 */
 function startAudioRecording() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    releaseRecordingStream();
     audioChunks = [];
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream) {
-        mediaRecorder = new MediaRecorder(stream);
-        mediaRecorder.ondataavailable = function(e) {
-            if (e.data.size > 0) audioChunks.push(e.data);
+    pendingVoiceBlob = null;
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        recordingStream = stream;
+        var mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+            ? 'audio/webm;codecs=opus'
+            : 'audio/webm';
+        try {
+            mediaRecorder = new MediaRecorder(stream, { mimeType: mime });
+        } catch (e) {
+            mediaRecorder = new MediaRecorder(stream);
+        }
+        mediaRecorder.ondataavailable = function (e) {
+            if (e.data && e.data.size > 0) audioChunks.push(e.data);
         };
-        mediaRecorder.start();
-    }).catch(function(err) {
+        mediaRecorder.onstop = function () {
+            if (audioChunks.length) {
+                var blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+                pendingVoiceBlob = blob;
+                if (currentAudioUrl) URL.revokeObjectURL(currentAudioUrl);
+                currentAudioUrl = URL.createObjectURL(blob);
+            }
+            audioChunks = [];
+            releaseRecordingStream();
+        };
+        mediaRecorder.start(200);
+    }).catch(function (err) {
         console.log('无法录制音频:', err);
     });
 }
@@ -448,62 +1047,149 @@ function startAudioRecording() {
 /* 停止音频录制并生成 Blob 回调 */
 function stopAudioRecording(callback) {
     if (mediaRecorder && mediaRecorder.state === 'recording') {
-        mediaRecorder.onstop = function() {
-            var blob = new Blob(audioChunks, { type: 'audio/webm' });
-            currentAudioUrl = URL.createObjectURL(blob);
-            audioChunks = [];
-            if (mediaRecorder.stream) {
-                mediaRecorder.stream.getTracks().forEach(function(t) { t.stop(); });
-            }
+        var recorder = mediaRecorder;
+        var prevOnStop = recorder.onstop;
+        recorder.onstop = function () {
+            if (typeof prevOnStop === 'function') prevOnStop();
             if (callback) callback();
         };
-        mediaRecorder.stop();
+        recorder.stop();
     } else {
+        releaseRecordingStream();
         if (callback) callback();
     }
 }
 
-/* 播放用户录制的音频 */
-function playAudio(btn, audioUrl) {
-    if (currentAudio && !currentAudio.paused) {
+function playAudioFromUrl(btn, audioUrl, revokeOnEnd) {
+    if (currentAudio && currentReplayBtn === btn) {
         currentAudio.pause();
         currentAudio = null;
+        currentReplayBtn = null;
         btn.innerHTML = btn.getAttribute('data-label') || '回听';
+        if (revokeOnEnd) URL.revokeObjectURL(audioUrl);
         return;
     }
-    stopSpeechPlayback();
+    stopAllChatVoicePlayback();
     var audio = new Audio(audioUrl);
     currentAudio = audio;
+    currentReplayBtn = btn;
     if (!btn.getAttribute('data-label')) {
         btn.setAttribute('data-label', btn.innerHTML);
     }
     btn.innerHTML = '停止';
-    audio.onended = function() {
+    audio.onended = function () {
         btn.innerHTML = btn.getAttribute('data-label') || '回听';
         currentAudio = null;
+        currentReplayBtn = null;
+        if (revokeOnEnd) URL.revokeObjectURL(audioUrl);
     };
-    audio.onerror = function() {
+    audio.onerror = function () {
         btn.innerHTML = btn.getAttribute('data-label') || '回听';
         currentAudio = null;
+        currentReplayBtn = null;
+        if (revokeOnEnd) URL.revokeObjectURL(audioUrl);
+        showToast('无法播放录音', 'error');
     };
-    audio.play();
+    audio.play().catch(function () {
+        btn.innerHTML = btn.getAttribute('data-label') || '回听';
+        currentAudio = null;
+        currentReplayBtn = null;
+        showToast('无法播放录音', 'error');
+    });
+}
+
+/* 播放用户录制的音频（支持需登录的录音接口） */
+function playAudio(btn, audioUrl) {
+    if (!audioUrl) {
+        showToast('暂无录音可回放', 'info');
+        return;
+    }
+    var needsAuth = audioUrl.indexOf('/chat/voice/') !== -1 || audioUrl.indexOf('/api/chat/voice/') !== -1;
+    if (!needsAuth) {
+        playAudioFromUrl(btn, audioUrl, false);
+        return;
+    }
+    var fetchUrl = audioUrl.indexOf('http') === 0 ? audioUrl : (window.location.origin + audioUrl);
+    var token = getToken();
+    var headers = token ? { Authorization: token } : {};
+    fetch(fetchUrl, { headers: headers, credentials: 'same-origin' })
+        .then(function (res) {
+            if (!res.ok) throw new Error('加载录音失败');
+            return res.blob();
+        })
+        .then(function (blob) {
+            playAudioFromUrl(btn, URL.createObjectURL(blob), true);
+        })
+        .catch(function () {
+            showToast('无法播放录音', 'error');
+        });
+}
+
+async function uploadVoiceRecording(blob, agentId) {
+    var form = new FormData();
+    form.append('audio', blob, 'recording.webm');
+    form.append('agentId', agentId || '');
+    var token = getToken();
+    var headers = {};
+    if (token) headers.Authorization = token;
+    var res = await fetch(API_BASE + '/chat/voice-upload', {
+        method: 'POST',
+        headers: headers,
+        body: form
+    });
+    if (res.status === 401) {
+        deleteCookie('user');
+        window.location.href = 'login.html';
+        throw new Error('登录已过期');
+    }
+    var data = await res.json().catch(function () { return {}; });
+    if (!res.ok) throw new Error(data.error || '录音保存失败');
+    return { recordingId: data.recordingId };
+}
+
+function updateLastUserVoiceSpeech(speechAnalysis) {
+    if (!speechAnalysis) return;
+    for (var i = displayLog.length - 1; i >= 0; i--) {
+        if (displayLog[i].role === 'user' && displayLog[i].isVoice) {
+            displayLog[i].speechAnalysis = speechAnalysis;
+            break;
+        }
+    }
+    var container = document.getElementById('chatMessages');
+    if (!container) return;
+    var userMsgs = container.querySelectorAll('.user-message');
+    var div = userMsgs[userMsgs.length - 1];
+    if (!div) return;
+    var oldFb = div.querySelector('.speech-feedback');
+    var fbHtml = speechFeedbackHtml(speechAnalysis);
+    if (oldFb) {
+        oldFb.outerHTML = fbHtml;
+    } else if (fbHtml) {
+        var tag = div.querySelector('.input-method-tag');
+        if (tag) tag.insertAdjacentHTML('beforebegin', fbHtml);
+        else {
+            var content = div.querySelector('.message-content');
+            if (content) content.insertAdjacentHTML('afterend', fbHtml);
+        }
+    }
+    scheduleSaveChatSession();
 }
 
 /* 在聊天区域添加一条用户消息 */
-function addUserMessage(text, isVoice) {
-    var container = document.getElementById('chatMessages');
-    var div = document.createElement('div');
-    div.className = 'message user-message';
-    var html = '<div class="message-bubble">' + escapeHtml(text) + '</div>';
-    if (isVoice) {
-        var audioAttr = currentAudioUrl ? ' data-audio="' + currentAudioUrl + '"' : '';
-        html += '<div class="input-method-tag"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg> 语音输入 <button class="voice-msg-btn replay-btn"' + audioAttr + ' data-text="' + escapeHtml(text) + '">回听</button></div>';
-    }
-    div.innerHTML = html;
-    container.appendChild(div);
-    container.scrollTop = container.scrollHeight;
+function addUserMessage(text, isVoice, audioId, speechAnalysis) {
+    var ts = nowTimestamp();
+    renderUserMessageUI(text, !!isVoice, ts, audioId || '', speechAnalysis || null);
     conversationHistory.push({ role: 'user', content: text });
-    currentAudioUrl = null;
+    var entry = { role: 'user', type: 'text', text: text, isVoice: !!isVoice, at: ts };
+    if (audioId) entry.audioId = audioId;
+    if (speechAnalysis) entry.speechAnalysis = speechAnalysis;
+    displayLog.push(entry);
+    scheduleSaveChatSession();
+    if (currentAudioUrl) {
+        URL.revokeObjectURL(currentAudioUrl);
+        currentAudioUrl = null;
+    }
+    pendingVoiceBlob = null;
 }
 
 /* HTML 转义，防止 XSS 攻击 */
@@ -522,9 +1208,13 @@ function addBotMessage(text, speechAnalysis, skipHistory) {
     }
     var div = document.createElement('div');
     div.className = 'message bot-message';
-    
-    var content = '<div class="message-bubble">' + escapeHtml(text) + '</div>';
-    
+    var ts = skipHistory ? null : nowTimestamp();
+
+    var content = '<div class="message-content">';
+    content += '<div class="message-bubble">' + escapeHtml(text) + '</div>';
+    content += messageTimeHtml(ts);
+    content += '</div>';
+
     if (speechAnalysis) {
         content += '<div class="speech-feedback">';
         content += '<span class="speech-score">发音评分: ' + speechAnalysis.score + '分</span>';
@@ -548,6 +1238,8 @@ function addBotMessage(text, speechAnalysis, skipHistory) {
     
     if (!skipHistory) {
         conversationHistory.push({ role: 'assistant', content: text });
+        displayLog.push({ role: 'assistant', type: 'text', text: text, at: ts });
+        scheduleSaveChatSession();
     }
     
     if (autoVoice) {
@@ -582,11 +1274,34 @@ function hideTyping() {
 async function sendMessage(isVoice) {
     isVoice = isVoice || false;
     var input = document.getElementById('messageInput');
+    if (!agent) return;
+
+    if (isRecording || (mediaRecorder && mediaRecorder.state === 'recording')) {
+        isVoice = true;
+        await finalizeVoiceRecording();
+    }
+
     var msg = input.value.trim();
-    if (!msg || !agent) return;
+    if (!msg) return;
     stopSpeechPlayback();
-    addUserMessage(msg, isVoice);
     input.value = '';
+
+    if (!isVoice && isVoiceInteractionAgent(agent) && pendingVoiceBlob) {
+        isVoice = true;
+    }
+
+    var audioId = null;
+    if (isVoice && pendingVoiceBlob) {
+        try {
+            var uploaded = await uploadVoiceRecording(pendingVoiceBlob, agent.id);
+            audioId = uploaded.recordingId;
+        } catch (err) {
+            console.warn('录音上传失败:', err.message);
+            showToast('录音保存失败，仍可继续对话', 'info');
+        }
+    }
+
+    addUserMessage(msg, isVoice, audioId, null);
     showTyping();
 
     try {
@@ -594,15 +1309,16 @@ async function sendMessage(isVoice) {
         var headers = { 'Content-Type': 'application/json' };
         if (token) headers['Authorization'] = token;
         
-        var speechLang = document.getElementById('speechLang').value;
-        
+        var voiceCapable = isVoiceInteractionAgent(agent);
+        var speechLang = voiceCapable ? document.getElementById('speechLang').value : 'zh-CN';
+
         var response = await fetch(API_BASE + '/chat', {
             method: 'POST',
             headers: headers,
-            body: JSON.stringify({ 
-                agentId: agent.id, 
+            body: JSON.stringify({
+                agentId: agent.id,
                 messages: conversationHistory,
-                analyzeSpeech: isVoice,
+                analyzeSpeech: voiceCapable && isVoice,
                 speechLang: speechLang
             })
         });
@@ -615,7 +1331,10 @@ async function sendMessage(isVoice) {
         
         var data = await response.json();
         hideTyping();
-        addBotMessage(data.reply, data.speechAnalysis);
+        if (isVoice && data.speechAnalysis) {
+            updateLastUserVoiceSpeech(data.speechAnalysis);
+        }
+        addBotMessage(data.reply, null);
     } catch (err) {
         hideTyping();
         addBotMessage('请求失败：' + err.message, null);
@@ -650,12 +1369,10 @@ function initVoiceInput() {
     };
 
     recognition.onend = function() {
-        if (isRecording) {
-            recognition.start();
-        } else {
-            voiceBtn.classList.remove('recording');
-            voiceBtn.innerHTML = micSvg;
-            document.getElementById('messageInput').placeholder = '输入您的问题...';
+        if (isRecording && !voiceCaptureFinalizing) {
+            try { recognition.start(); } catch (e) { /* ignore */ }
+        } else if (!voiceCaptureFinalizing) {
+            resetVoiceInputButtonUI();
         }
     };
 
@@ -691,17 +1408,20 @@ function initVoiceInput() {
 
 /* 切换语音录制状态（开始/停止） */
 function toggleRecording() {
+    if (!agent || !isVoiceInteractionAgent(agent)) return;
     if (!recognition) return;
     
     if (isRecording) {
         isRecording = false;
+        voiceCaptureFinalizing = true;
         recognition.stop();
-        stopAudioRecording(function() {
+        stopAudioRecording(function () {
+            voiceCaptureFinalizing = false;
+            resetVoiceInputButtonUI();
             var input = document.getElementById('messageInput');
             if (input.value.trim() && !isSending) {
                 isSending = true;
-                sendMessage(true);
-                isSending = false;
+                sendMessage(true).finally(function () { isSending = false; });
             }
         });
     } else {
@@ -730,17 +1450,33 @@ function initVoiceControl() {
 /* 初始化消息区域朗读/回听按钮的事件委托 */
 function initVoiceButtons() {
     var container = document.getElementById('chatMessages');
-    container.addEventListener('click', function(e) {
+    if (container._voiceClickBound) return;
+    container._voiceClickBound = true;
+    container.addEventListener('click', function (e) {
+        var replayBtn = e.target.closest('.replay-btn');
+        if (replayBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            playAudio(replayBtn, replayBtn.getAttribute('data-audio'));
+            return;
+        }
         var btn = e.target.closest('.voice-msg-btn');
-        if (btn) {
-            var audioUrl = btn.getAttribute('data-audio');
-            if (audioUrl) {
-                playAudio(btn, audioUrl);
-            } else {
-                var text = btn.getAttribute('data-text') || btn.parentElement.querySelector('.message-bubble').textContent;
-                speakText(btn, text);
+        if (!btn) return;
+        var audioUrl = btn.getAttribute('data-audio');
+        if (audioUrl) {
+            e.preventDefault();
+            playAudio(btn, audioUrl);
+            return;
+        }
+        var text = btn.getAttribute('data-text') || '';
+        if (!text) {
+            var bubble = btn.closest('.message');
+            if (bubble) {
+                var b = bubble.querySelector('.message-bubble');
+                if (b) text = b.textContent;
             }
         }
+        if (text) speakText(btn, text);
     });
 }
 
@@ -759,11 +1495,39 @@ function loadUserInfo() {
         }
         
         var actionBtn = document.getElementById('actionBtn');
+        var logoutBtn = document.getElementById('logoutBtn');
         if (user.role === 'teacher') {
-            actionBtn.textContent = '返回';
+            if (actionBtn) {
+                actionBtn.textContent = '返回';
+                actionBtn.classList.remove('hidden');
+            }
+            if (logoutBtn) logoutBtn.classList.add('hidden');
         } else {
-            actionBtn.textContent = '退出';
+            if (actionBtn) actionBtn.classList.add('hidden');
+            if (logoutBtn) logoutBtn.classList.remove('hidden');
+            var reportNav = document.getElementById('reportNavBtn');
+            if (reportNav) reportNav.classList.remove('hidden');
+            loadPrivacyBadge();
         }
+    }
+}
+
+async function loadPrivacyBadge() {
+    var badge = document.getElementById('privacyBadge');
+    if (!badge) return;
+    try {
+        var res = await fetch(API_BASE + '/privacy/status');
+        var data = await res.json();
+        if (!data.enabled) return;
+        badge.classList.remove('hidden');
+        badge.title =
+            (data.complianceNote || '') +
+            '\n' +
+            (data.remotePayload || '') +
+            '\n' +
+            (data.gradientUpload || '');
+    } catch (e) {
+        badge.classList.remove('hidden');
     }
 }
 
@@ -772,15 +1536,33 @@ async function initPage() {
     await checkLogin();
     loadUserInfo();
     
-    document.getElementById('actionBtn').addEventListener('click', function() {
-        var user = getUser();
-        if (user && user.role === 'teacher') {
-            window.location.href = 'index.html';
-        } else {
-            deleteCookie('user');
-            window.location.href = 'login.html';
-        }
-    });
+    var actionBtn = document.getElementById('actionBtn');
+    if (actionBtn) {
+        actionBtn.addEventListener('click', function() {
+            var user = getUser();
+            if (user && user.role === 'teacher') {
+                window.location.href = 'index.html';
+            }
+        });
+    }
+
+    if (typeof initProfileSettings === 'function') {
+        initProfileSettings({
+            chatMainStack: true,
+            onOpen: stopAllChatVoicePlayback,
+            pageTitleEl: '#agentName',
+            pageTitleOpen: '⚙️ 个人设置',
+            captureState: function () {
+                var el = document.getElementById('agentName');
+                return el ? el.textContent : '';
+            },
+            restoreState: function (title) {
+                var el = document.getElementById('agentName');
+                if (el && title) el.textContent = title;
+                renderSidebar();
+            }
+        });
+    }
 
     var agentId = getQueryParam('agentId') || '1';
     try {
@@ -801,8 +1583,23 @@ async function initPage() {
     initVoiceInput();
     initVoiceControl();
     initVoiceButtons();
+    initQuestionUpload();
 
-    window.addEventListener('beforeunload', endLearningSession);
+    var clearChatBtn = document.getElementById('clearChatBtn');
+    if (clearChatBtn) {
+        clearChatBtn.addEventListener('click', function () {
+            clearCurrentChat();
+        });
+    }
+
+    window.addEventListener('beforeunload', function () {
+        if (saveChatTimer) {
+            clearTimeout(saveChatTimer);
+            saveChatTimer = null;
+        }
+        persistChatSession();
+        endLearningSession();
+    });
     document.addEventListener('visibilitychange', function() {
         if (document.visibilityState === 'hidden') endLearningSession();
     });

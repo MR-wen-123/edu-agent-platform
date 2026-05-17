@@ -401,6 +401,11 @@ function renderTablePagination(total, pages) {
     if (indicator) indicator.textContent = tablePage + ' / ' + pages;
     if (prevBtn) prevBtn.disabled = tablePage <= 1;
     if (nextBtn) nextBtn.disabled = tablePage >= pages;
+    var jumpInput = document.getElementById('tablePageJumpInput');
+    if (jumpInput) {
+        jumpInput.max = String(pages);
+        jumpInput.value = String(tablePage);
+    }
 }
 
 function goTablePage(page) {
@@ -573,13 +578,43 @@ function renderProfileCharts(profile, prefix) {
     var agentCtx = document.getElementById(prefix + 'agentUsageChart');
     if (agentCtx) {
         var agents = profile.agentUsage || [];
+        var usageCounts = agents.length
+            ? agents.map(function(a) { return Math.max(0, Math.round(Number(a.count) || 0)); })
+            : [0];
+        var maxUsage = usageCounts.length ? Math.max.apply(null, usageCounts) : 0;
         charts[prefix + 'agentUsage'] = new Chart(agentCtx, {
             type: 'bar',
             data: {
                 labels: agents.length ? agents.map(function(a) { return a.name; }) : ['暂无'],
-                datasets: [{ label: '次数', data: agents.length ? agents.map(function(a) { return a.count; }) : [0], backgroundColor: '#6366f1' }]
+                datasets: [{ label: '次数', data: usageCounts, backgroundColor: '#6366f1' }]
             },
-            options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, scales: { x: { beginAtZero: true } } }
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: {
+                        beginAtZero: true,
+                        suggestedMax: Math.max(maxUsage, 1),
+                        ticks: {
+                            stepSize: 1,
+                            precision: 0,
+                            callback: function(val) {
+                                return Number.isInteger(val) ? val : '';
+                            }
+                        }
+                    }
+                },
+                plugins: {
+                    tooltip: {
+                        callbacks: {
+                            label: function(ctx) {
+                                return '次数: ' + Math.round(ctx.parsed.x);
+                            }
+                        }
+                    }
+                }
+            }
         });
     }
 }
@@ -874,7 +909,47 @@ async function initPage() {
         goTablePage(tablePage + 1);
     });
 
+    function jumpTablePageFromInput() {
+        var input = document.getElementById('tablePageJumpInput');
+        if (!input) return;
+        var total = getFilteredStudents().length;
+        var pages = getTablePageCount(total);
+        var n = parseInt(input.value, 10);
+        if (!n || n < 1) {
+            showToast('请输入有效页码', 'error');
+            return;
+        }
+        if (n > pages) {
+            showToast('页码不能超过 ' + pages, 'error');
+            return;
+        }
+        goTablePage(n);
+    }
+    var tablePageJumpBtn = document.getElementById('tablePageJumpBtn');
+    if (tablePageJumpBtn) {
+        tablePageJumpBtn.addEventListener('click', jumpTablePageFromInput);
+    }
+    var tablePageJumpInput = document.getElementById('tablePageJumpInput');
+    if (tablePageJumpInput) {
+        tablePageJumpInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                jumpTablePageFromInput();
+            }
+        });
+    }
+
     showDetailPanels('empty');
+
+    if (typeof initProfileSettings === 'function') {
+        initProfileSettings({
+            hideWhenOpen: ['.analytics-body'],
+            pageTitleEl: '#pageTitle',
+            pageTitleOpen: '⚙️ 个人设置',
+            restoreTitle: '📊 学情分析中心'
+        });
+    }
+
     try {
         await loadOverview();
     } catch (err) {

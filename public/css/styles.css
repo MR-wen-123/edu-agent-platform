@@ -11,6 +11,11 @@ body {
     overflow-x: hidden;
 }
 
+body.app-layout {
+    height: 100vh;
+    overflow: hidden;
+}
+
 /* ================================================================
    整体布局：侧边栏 + 主内容区
    ================================================================ */
@@ -19,20 +24,30 @@ body {
 /* 侧边栏 */
 .sidebar {
     width: 280px;
+    height: 100vh;
+    max-height: 100vh;
     background: #1e293b;
     color: white;
     padding: 24px;
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
+    overflow: hidden;
 }
 
 /* 侧边栏 Logo 区域 */
-.logo-area { margin-bottom: 30px; }
+.logo-area {
+    flex-shrink: 0;
+    margin-bottom: 20px;
+}
 .logo-area h1 { font-size: 1.4rem; color: #1e6f5c; }
 .logo-area p { font-size: 0.8rem; color: #94a3b8; margin-top: 5px; }
 
-/* 导航菜单 */
-.nav-menu { flex: 1; }
+/* 导航菜单：固定高度、不内滚，避免点击链接触发焦点滚到底部 */
+.nav-menu {
+    flex: 0 0 auto;
+    overflow: visible;
+}
 .nav-item {
     padding: 12px 16px;
     border-radius: 12px;
@@ -55,10 +70,13 @@ body {
 }
 
 .sidebar-footer {
+    flex-shrink: 0;
     color: #94a3b8;
     font-size: 0.8rem;
     text-align: center;
     line-height: 1.5;
+    padding-top: 16px;
+    margin-top: auto;
 }
 
 .sidebar-tagline {
@@ -80,7 +98,23 @@ body {
 }
 
 /* 主内容区 */
-.main-content { flex: 1; display: flex; flex-direction: column; }
+.main-content { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+
+.main-view {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.main-view.hidden {
+    display: none;
+}
+
+.header-right .btn-primary.hidden {
+    display: none;
+}
 
 /* ================================================================
    顶部栏与页面标题
@@ -111,11 +145,15 @@ body {
 
 /* 角色标签 */
 .role-badge {
+    display: inline-block;
+    width: fit-content;
     font-size: 0.65rem;
     padding: 2px 8px;
     border-radius: 16px;
     background: #fef3c7;
     color: #b45309;
+    text-align: center;
+    box-sizing: border-box;
 }
 .role-badge.student { background: #dcfce7; color: #166534; }
 
@@ -181,6 +219,10 @@ body {
 /* ================================================================
    智能体卡片网格
    ================================================================ */
+#viewAgents {
+    min-height: 0;
+}
+
 .agents-grid {
     flex: 1;
     padding: 24px;
@@ -188,6 +230,7 @@ body {
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
     gap: 20px;
     overflow-y: auto;
+    min-height: 0;
 }
 
 /* 智能体卡片 */
@@ -270,6 +313,28 @@ body {
 .btn-edit:hover { background: #eff6ff; border-color: #2563eb; }
 .btn-delete { color: #dc2626; border-color: #fecaca; }
 .btn-delete:hover { background: #fef2f2; border-color: #dc2626; }
+.btn-export { color: #0d9488; border-color: #99f6e4; }
+.btn-export:hover { background: #f0fdfa; border-color: #0d9488; }
+
+.import-template-hint {
+    font-size: 0.9rem;
+    color: #64748b;
+    line-height: 1.55;
+    margin-bottom: 14px;
+}
+.import-template-preview {
+    margin-top: 12px;
+    padding: 12px 14px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    font-size: 0.88rem;
+    color: #334155;
+    line-height: 1.5;
+}
+.import-template-preview.hidden { display: none; }
+.import-template-warn { color: #b45309; margin: 0; }
+.header-right .btn-secondary { white-space: nowrap; }
 
 /* ================================================================
    模态框
@@ -309,6 +374,70 @@ body {
     display: flex;
     justify-content: flex-end;
     gap: 12px;
+}
+
+/* 智能体 / 知识库创建·编辑弹框：内层滚动，圆角滚动条贴合弹框外轮廓 */
+#agentModal .modal,
+#kbCreateModal .modal,
+#kbEditModal .modal {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+#agentModal .modal-header,
+#agentModal .modal-footer,
+#kbCreateModal .modal-header,
+#kbCreateModal .modal-footer,
+#kbEditModal .modal-header,
+#kbEditModal .modal-footer {
+    flex-shrink: 0;
+}
+
+#agentModal .modal-content,
+#kbCreateModal .modal-content,
+#kbEditModal .modal-content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #94a3b8 #f1f5f9;
+}
+
+#agentModal .modal-content::-webkit-scrollbar,
+#kbCreateModal .modal-content::-webkit-scrollbar,
+#kbEditModal .modal-content::-webkit-scrollbar {
+    width: 8px;
+}
+
+#agentModal .modal-content::-webkit-scrollbar-track,
+#kbCreateModal .modal-content::-webkit-scrollbar-track,
+#kbEditModal .modal-content::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 999px;
+    margin: 8px 6px;
+}
+
+#agentModal .modal-content::-webkit-scrollbar-thumb,
+#kbCreateModal .modal-content::-webkit-scrollbar-thumb,
+#kbEditModal .modal-content::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 999px;
+    border: 2px solid #f1f5f9;
+    background-clip: padding-box;
+}
+
+#agentModal .modal-content::-webkit-scrollbar-thumb:hover,
+#kbCreateModal .modal-content::-webkit-scrollbar-thumb:hover,
+#kbEditModal .modal-content::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+}
+
+#agentModal .modal-content::-webkit-scrollbar-corner,
+#kbCreateModal .modal-content::-webkit-scrollbar-corner,
+#kbEditModal .modal-content::-webkit-scrollbar-corner {
+    background: transparent;
 }
 
 /* 隐藏工具类 */
@@ -352,6 +481,37 @@ body {
     background: #fff;
 }
 
+/* 场景分类：预设 + 自定义输入 */
+.scene-cat-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.scene-cat-chip {
+    padding: 7px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 20px;
+    background: #f8fafc;
+    color: #475569;
+    font-size: 0.82rem;
+    line-height: 1.3;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s, color 0.2s;
+}
+
+.scene-cat-chip:hover {
+    border-color: #94a3b8;
+    background: #f0f7ff;
+}
+
+.scene-cat-chip.active {
+    background: #1e6f5c;
+    border-color: #1e6f5c;
+    color: #fff;
+}
+
 /* ================================================================
    Toast 提示
    ================================================================ */
@@ -383,18 +543,14 @@ body {
    知识库工坊样式
    ================================================================ */
 
-.kb-modal {
-    display: flex;
-    flex-direction: column;
-    max-height: 90vh;
-}
-
-.kb-modal .modal-content {
+.kb-panel {
     flex: 1;
     display: flex;
     flex-direction: column;
     min-height: 0;
     overflow: hidden;
+    padding: 24px;
+    background: #f0f7ff;
 }
 
 .kb-upload-hint {
@@ -456,16 +612,18 @@ body {
     border-radius: 4px;
 }
 
-.kb-modal .kb-toolbar,
-.kb-modal .kb-stats {
+.kb-panel .kb-toolbar,
+.kb-panel .kb-stats {
     flex-shrink: 0;
 }
 
 .kb-process-panel {
-    padding: 12px 24px 14px;
+    padding: 12px 16px 14px;
     background: linear-gradient(180deg, #f0fdf4 0%, #ecfdf5 100%);
-    border-top: 1px solid #bbf7d0;
+    border: 1px solid #bbf7d0;
+    border-radius: 12px;
     flex-shrink: 0;
+    margin-top: 12px;
 }
 
 .kb-process-panel.hidden {
@@ -540,7 +698,7 @@ body {
 
 /* 知识库区域滚动条 */
 .kb-scroll,
-.kb-modal .kb-grid,
+.kb-panel .kb-grid,
 .kb-content-view,
 #agentKbList {
     scrollbar-width: thin;
@@ -548,7 +706,7 @@ body {
 }
 
 .kb-scroll::-webkit-scrollbar,
-.kb-modal .kb-grid::-webkit-scrollbar,
+.kb-panel .kb-grid::-webkit-scrollbar,
 .kb-content-view::-webkit-scrollbar,
 #agentKbList::-webkit-scrollbar {
     width: 6px;
@@ -556,7 +714,7 @@ body {
 }
 
 .kb-scroll::-webkit-scrollbar-track,
-.kb-modal .kb-grid::-webkit-scrollbar-track,
+.kb-panel .kb-grid::-webkit-scrollbar-track,
 .kb-content-view::-webkit-scrollbar-track,
 #agentKbList::-webkit-scrollbar-track {
     background: #f1f5f9;
@@ -564,7 +722,7 @@ body {
 }
 
 .kb-scroll::-webkit-scrollbar-thumb,
-.kb-modal .kb-grid::-webkit-scrollbar-thumb,
+.kb-panel .kb-grid::-webkit-scrollbar-thumb,
 .kb-content-view::-webkit-scrollbar-thumb,
 #agentKbList::-webkit-scrollbar-thumb {
     background: #94a3b8;
@@ -572,7 +730,7 @@ body {
 }
 
 .kb-scroll::-webkit-scrollbar-thumb:hover,
-.kb-modal .kb-grid::-webkit-scrollbar-thumb:hover,
+.kb-panel .kb-grid::-webkit-scrollbar-thumb:hover,
 .kb-content-view::-webkit-scrollbar-thumb:hover,
 #agentKbList::-webkit-scrollbar-thumb:hover {
     background: #64748b;
@@ -602,12 +760,38 @@ body {
     gap: 8px;
 }
 .kb-file-badge {
-    background: #dbeafe;
-    color: #1d4ed8;
+    background: #e2e8f0;
+    color: #475569;
     font-size: 0.65rem;
     padding: 2px 8px;
     border-radius: 10px;
     font-weight: 500;
+}
+
+.kb-source-badge {
+    font-size: 0.65rem;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.kb-source-upload {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.kb-source-manual {
+    background: #d1fae5;
+    color: #047857;
+}
+
+.kb-card--upload {
+    border-left: 3px solid #3b82f6;
+}
+
+.kb-card--manual {
+    border-left: 3px solid #10b981;
 }
 .kb-card-actions { display: flex; gap: 6px; }
 .kb-action-btn {

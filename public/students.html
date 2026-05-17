@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学生管理 | 智教未来</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/students.css">
+    <link rel="stylesheet" href="css/profile.css">
+</head>
+<body class="students-page app-layout">
+<div class="toast-container" id="toastContainer"></div>
+<div class="app-container">
+    <aside class="sidebar">
+        <div class="logo-area">
+            <div class="logo-icon">🧠</div>
+            <h1>智教未来</h1>
+            <p class="sidebar-tagline">教育智能体平台</p>
+        </div>
+        <nav class="nav-menu">
+            <a class="nav-item nav-link" href="index.html"><span class="nav-emoji" aria-hidden="true">🤖</span><span class="nav-label">智能体中心</span></a>
+            <a class="nav-item nav-link" href="index.html?tab=knowledge"><span class="nav-emoji" aria-hidden="true">📚</span><span class="nav-label">知识库工坊</span></a>
+            <a class="nav-item nav-link" href="analytics.html"><span class="nav-emoji" aria-hidden="true">📊</span><span class="nav-label">学情分析</span></a>
+            <div class="nav-item active"><span class="nav-emoji" aria-hidden="true">👥</span><span class="nav-label">学生管理</span></div>
+        </nav>
+        <div class="sidebar-footer">
+            💻 国产模型栈<br>DeepSeek · 豆包 · 智谱 · 文心
+        </div>
+    </aside>
+
+    <main class="main-content students-main">
+        <header class="header-bar students-header">
+            <div class="page-title">
+                <h2 id="pageTitle">👥 学生账号管理</h2>
+                <p class="page-subtitle">查看注册学生、重置密码、禁用或恢复账号</p>
+            </div>
+            <div class="header-right">
+                <div class="user-info">
+                    <div class="user-avatar">👤</div>
+                    <div>
+                        <div id="userName">—</div>
+                        <div id="userRole" class="role-badge teacher">教师</div>
+                    </div>
+                    <button type="button" class="btn-icon-settings" id="settingsBtn" title="个人设置" aria-label="个人设置">⚙️</button>
+                    <button type="button" class="btn-icon-logout" id="logoutBtn" title="退出登录" aria-label="退出登录">🚪</button>
+                </div>
+            </div>
+        </header>
+
+        <div class="students-body">
+            <div class="students-toolbar">
+                <input type="search" class="students-search" id="studentSearch" placeholder="搜索用户名 / 邮箱 / ID…" autocomplete="off">
+                <button type="button" class="btn-blue" id="refreshBtn">刷新</button>
+            </div>
+
+            <div class="panel-card students-panel">
+                <div class="panel-header">
+                    <div>
+                        <h3>注册学生列表</h3>
+                        <p class="panel-desc">共 <span id="studentCount">0</span> 人 · 禁用后无法登录 · 删除不可恢复</p>
+                    </div>
+                </div>
+                <div class="students-table-wrap">
+                    <table class="students-table" id="studentsTable">
+                        <colgroup>
+                            <col class="col-num">
+                            <col class="col-user">
+                            <col class="col-email">
+                            <col class="col-status">
+                            <col class="col-time">
+                            <col class="col-actions">
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th class="col-num">#</th>
+                                <th class="col-user">学生账号</th>
+                                <th class="col-email">邮箱</th>
+                                <th class="col-status">状态</th>
+                                <th class="col-time">注册时间</th>
+                                <th class="col-actions">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="studentsTableBody"></tbody>
+                    </table>
+                </div>
+                <div class="students-pagination hidden" id="studentsPagination">
+                    <span class="pagination-info" id="paginationInfo">—</span>
+                    <div class="pagination-controls">
+                        <button type="button" class="btn-pagination" id="prevPageBtn" disabled>上一页</button>
+                        <span class="pagination-pages" id="pageIndicator">1 / 1</span>
+                        <button type="button" class="btn-pagination" id="nextPageBtn" disabled>下一页</button>
+                        <label class="pagination-jump" for="studentsPageJumpInput">跳至</label>
+                        <input type="number" class="pagination-jump-input" id="studentsPageJumpInput" min="1" value="1" aria-label="页码">
+                        <span class="pagination-jump-suffix">页</span>
+                        <button type="button" class="btn-pagination" id="studentsPageJumpBtn">跳转</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="main-view settings-view hidden" id="viewSettings">
+            <div class="settings-panel">
+                <div class="settings-panel-body">
+                    <dl class="settings-readonly">
+                        <dt>用户名</dt>
+                        <dd id="profileUsernameText">—</dd>
+                        <dt>身份</dt>
+                        <dd id="profileRole">—</dd>
+                    </dl>
+                    <form id="profileForm" class="settings-form" autocomplete="on">
+                        <p class="settings-section-title">联系邮箱</p>
+                        <div class="form-group">
+                            <label for="profileEmail">邮箱</label>
+                            <input type="email" id="profileEmail" name="email" placeholder="选填" autocomplete="email">
+                        </div>
+                        <p class="settings-section-title">修改密码</p>
+                        <p class="settings-hint">留空新密码则仅更新邮箱。保存时需输入当前密码。</p>
+                        <div class="form-group">
+                            <label for="profileCurrentPassword">当前密码</label>
+                            <input type="password" id="profileCurrentPassword" name="currentPassword" autocomplete="current-password" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="profileNewPassword">新密码</label>
+                            <input type="password" id="profileNewPassword" name="newPassword" autocomplete="new-password" placeholder="不修改请留空">
+                        </div>
+                        <div class="form-group">
+                            <label for="profileConfirmPassword">确认新密码</label>
+                            <input type="password" id="profileConfirmPassword" name="confirmPassword" autocomplete="new-password" placeholder="不修改请留空">
+                        </div>
+                        <div class="settings-actions">
+                            <button type="submit" class="btn-blue" id="saveProfileBtn">保存修改</button>
+                        </div>
+                    </form>
+                    <input type="hidden" id="profileUsername" aria-hidden="true">
+                </div>
+            </div>
+        </div>
+    </main>
+</div>
+
+<!-- 重置密码 -->
+<div class="modal-overlay hidden" id="resetPwdModal">
+    <div class="modal modal-sm">
+        <div class="modal-header">
+            <span>重置密码 · <strong id="resetPwdUsername">—</strong></span>
+            <button type="button" class="modal-close-btn" id="closeResetPwdBtn" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-content">
+            <div class="form-group">
+                <label>新密码</label>
+                <input type="password" id="resetPwdInput" placeholder="6–32 位" minlength="6" maxlength="32" autocomplete="new-password">
+            </div>
+            <div class="form-group">
+                <label>确认密码</label>
+                <input type="password" id="resetPwdConfirm" placeholder="再次输入新密码" minlength="6" maxlength="32" autocomplete="new-password">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-secondary" id="cancelResetPwdBtn">取消</button>
+            <button type="button" class="btn-primary" id="confirmResetPwdBtn">确认重置</button>
+        </div>
+    </div>
+</div>
+
+<!-- 删除学生确认 -->
+<div class="modal-overlay hidden" id="deleteStudentModal">
+    <div class="modal modal-sm">
+        <div class="modal-header">
+            <span>删除学生账号</span>
+            <button type="button" class="modal-close-btn" id="closeDeleteStudentBtn" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-content">
+            <p id="deleteStudentMessage" class="confirm-text">—</p>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-secondary" id="cancelDeleteStudentBtn">取消</button>
+            <button type="button" class="btn-danger" id="confirmDeleteStudentBtn">确认删除</button>
+        </div>
+    </div>
+</div>
+
+<!-- 禁用确认 -->
+<div class="modal-overlay hidden" id="toggleStatusModal">
+    <div class="modal modal-sm">
+        <div class="modal-header">
+            <span id="toggleStatusTitle">确认操作</span>
+            <button type="button" class="modal-close-btn" id="closeToggleStatusBtn" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-content">
+            <p id="toggleStatusMessage" class="confirm-text">—</p>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-secondary" id="cancelToggleStatusBtn">取消</button>
+            <button type="button" class="btn-danger" id="confirmToggleStatusBtn">确认</button>
+        </div>
+    </div>
+</div>
+
+<script src="js/sidebar.js"></script>
+<script src="js/profile.js"></script>
+<script src="js/students.js"></script>
+</body>
+</html>

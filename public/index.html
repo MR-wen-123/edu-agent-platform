@@ -6,8 +6,9 @@
     <title>智教未来 | 教育智能体平台</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/profile.css">
 </head>
-<body>
+<body class="app-layout">
 <div class="toast-container" id="toastContainer"></div>
 <div class="app-container">
     <div class="sidebar">
@@ -20,6 +21,7 @@
             <div class="nav-item active" data-tab="agents"><span class="nav-emoji" aria-hidden="true">🤖</span><span class="nav-label">智能体中心</span></div>
             <div class="nav-item" data-tab="knowledge"><span class="nav-emoji" aria-hidden="true">📚</span><span class="nav-label">知识库工坊</span></div>
             <a class="nav-item nav-link hidden" id="analyticsNav" href="analytics.html"><span class="nav-emoji" aria-hidden="true">📊</span><span class="nav-label">学情分析</span></a>
+            <a class="nav-item nav-link hidden" id="studentsNav" href="students.html"><span class="nav-emoji" aria-hidden="true">👥</span><span class="nav-label">学生管理</span></a>
         </div>
         <script>
         (function () {
@@ -40,9 +42,10 @@
     <div class="main-content">
         <div class="header-bar">
             <div class="page-title">
-                <h2>🤖 教育智能体工作台</h2>
+                <h2 id="pageTitle">🤖 教育智能体工作台</h2>
             </div>
             <div class="header-right">
+                <button class="btn-secondary" id="importTemplateBtn" title="从 JSON 模板一键导入智能体">📥 导入模板</button>
                 <button class="btn-primary" id="createAgentBtn">➕ 创建智能体</button>
                 <div class="user-info" id="userInfo">
                     <div class="user-avatar">👤</div>
@@ -50,11 +53,80 @@
                         <div id="userName">未登录</div>
                         <div id="userRole" class="role-badge">访客</div>
                     </div>
-                    <button class="btn-secondary" id="logoutBtn">🚪 退出</button>
+                    <button type="button" class="btn-icon-settings" id="settingsBtn" title="个人设置" aria-label="个人设置">⚙️</button>
+                    <button type="button" class="btn-icon-logout" id="logoutBtn" title="退出登录" aria-label="退出登录">🚪</button>
                 </div>
             </div>
         </div>
-        <div id="agentsContainer" class="agents-grid"></div>
+        <div class="main-view" id="viewAgents">
+            <div id="agentsContainer" class="agents-grid"></div>
+        </div>
+        <div class="main-view hidden" id="viewKnowledge">
+            <div class="kb-panel">
+                <details class="kb-upload-hint">
+                    <summary>📄 文件上传说明</summary>
+                    <div class="kb-upload-hint-body">
+                        <p><b>支持格式：</b>.txt, .md, .csv, .pdf, .docx</p>
+                        <p><b>注意：</b>Word 文档请使用 .docx 格式（2007 及以上），不支持旧版 .doc</p>
+                        <p><b>提示：</b>格式不支持时，可复制文本后使用「手动创建」</p>
+                        <p><b>文件保存：</b>原始文档保存在 <code>data/knowledge-files/</code>，可在查看知识库时下载</p>
+                        <p><b>PDF 说明：</b>扫描版 PDF 将自动 OCR（默认前 20 页，约 1～3 分钟）；失败可在查看时点击「重新识别 PDF」</p>
+                    </div>
+                </details>
+                <div class="kb-toolbar" id="kbToolbar">
+                    <input type="text" class="kb-search" id="kbSearchInput" placeholder="🔍 搜索知识库...">
+                    <button class="btn-blue" id="uploadKbBtn">📤 上传文档</button>
+                    <button class="btn-green" id="createKbBtn">✏️ 手动创建</button>
+                    <input type="file" id="kbFileInput" accept=".txt,.md,.csv,.pdf,.docx" style="display:none;">
+                </div>
+                <div class="kb-stats" id="kbStats"></div>
+                <div class="kb-grid" id="kbGrid"></div>
+                <div class="kb-process-panel hidden" id="kbProcessPanel">
+                    <div class="kb-process-message" id="kbProcessMessage">正在处理…</div>
+                    <div class="kb-progress-track">
+                        <div class="kb-progress-bar" id="kbProcessBar"></div>
+                    </div>
+                    <div class="kb-process-detail" id="kbProcessDetail"></div>
+                </div>
+            </div>
+        </div>
+        <div class="main-view settings-view hidden" id="viewSettings">
+            <div class="settings-panel">
+                <div class="settings-panel-body">
+                    <dl class="settings-readonly">
+                        <dt>用户名</dt>
+                        <dd id="profileUsernameText">—</dd>
+                        <dt>身份</dt>
+                        <dd id="profileRole">—</dd>
+                    </dl>
+                    <form id="profileForm" class="settings-form" autocomplete="on">
+                        <p class="settings-section-title">联系邮箱</p>
+                        <div class="form-group">
+                            <label for="profileEmail">邮箱</label>
+                            <input type="email" id="profileEmail" name="email" placeholder="选填" autocomplete="email">
+                        </div>
+                        <p class="settings-section-title">修改密码</p>
+                        <p class="settings-hint">留空新密码则仅更新邮箱。保存时需输入当前密码。</p>
+                        <div class="form-group">
+                            <label for="profileCurrentPassword">当前密码</label>
+                            <input type="password" id="profileCurrentPassword" name="currentPassword" autocomplete="current-password" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="profileNewPassword">新密码</label>
+                            <input type="password" id="profileNewPassword" name="newPassword" autocomplete="new-password" placeholder="不修改请留空">
+                        </div>
+                        <div class="form-group">
+                            <label for="profileConfirmPassword">确认新密码</label>
+                            <input type="password" id="profileConfirmPassword" name="confirmPassword" autocomplete="new-password" placeholder="不修改请留空">
+                        </div>
+                        <div class="settings-actions">
+                            <button type="submit" class="btn-blue" id="saveProfileBtn">保存修改</button>
+                        </div>
+                    </form>
+                    <input type="hidden" id="profileUsername" aria-hidden="true">
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -85,7 +157,12 @@
             </div>
             <div class="form-group">
                 <label>场景分类</label>
-                <input type="text" id="agentCatInput" placeholder="例如：学科导师/学伴">
+                <div class="scene-cat-presets" id="agentCatPresets" role="group" aria-label="场景分类预设">
+                    <button type="button" class="scene-cat-chip" data-value="学科导师/学伴">学科导师/学伴</button>
+                    <button type="button" class="scene-cat-chip" data-value="模拟仿真角色">模拟仿真角色</button>
+                    <button type="button" class="scene-cat-chip" data-value="教学辅助工具">教学辅助工具</button>
+                </div>
+                <input type="text" id="agentCatInput" placeholder="可选择上方预设，或直接输入自定义分类" autocomplete="off">
             </div>
             <div class="form-group">
                 <label>工作流</label>
@@ -124,46 +201,6 @@
         <div class="modal-footer">
             <button class="btn-secondary" id="cancelModalBtn">取消</button>
             <button class="btn-primary" id="saveAgentBtn">保存</button>
-        </div>
-    </div>
-</div>
-
-<!-- 知识库工坊模态框 -->
-<div class="modal-overlay hidden" id="knowledgeModal">
-    <div class="modal kb-modal" style="max-width:720px;">
-        <div class="modal-header">
-            <span>📚 知识库工坊</span>
-            <span style="cursor:pointer" id="closeKbModal">✕</span>
-        </div>
-        <div class="modal-content">
-            <details class="kb-upload-hint">
-                <summary>📄 文件上传说明</summary>
-                <div class="kb-upload-hint-body">
-                    <p><b>支持格式：</b>.txt, .md, .csv, .pdf, .docx</p>
-                    <p><b>注意：</b>Word 文档请使用 .docx 格式（2007 及以上），不支持旧版 .doc</p>
-                    <p><b>提示：</b>格式不支持时，可复制文本后使用「手动创建」</p>
-                    <p><b>文件保存：</b>原始文档保存在 <code>data/knowledge-files/</code>，可在查看知识库时下载</p>
-                    <p><b>PDF 说明：</b>扫描版 PDF 将自动 OCR（默认前 20 页，约 1～3 分钟）；失败可在查看时点击「重新识别 PDF」</p>
-                </div>
-            </details>
-            <div class="kb-toolbar" id="kbToolbar">
-                <input type="text" class="kb-search" id="kbSearchInput" placeholder="🔍 搜索知识库...">
-                <button class="btn-blue" id="uploadKbBtn">📤 上传文档</button>
-                <button class="btn-green" id="createKbBtn">✏️ 手动创建</button>
-                <input type="file" id="kbFileInput" accept=".txt,.md,.csv,.pdf,.docx" style="display:none;">
-            </div>
-            <div class="kb-stats" id="kbStats"></div>
-            <div class="kb-grid" id="kbGrid"></div>
-        </div>
-        <div class="kb-process-panel hidden" id="kbProcessPanel">
-            <div class="kb-process-message" id="kbProcessMessage">正在处理…</div>
-            <div class="kb-progress-track">
-                <div class="kb-progress-bar" id="kbProcessBar"></div>
-            </div>
-            <div class="kb-process-detail" id="kbProcessDetail"></div>
-        </div>
-        <div class="modal-footer">
-            <button class="btn-secondary" id="closeKbBtn">关闭</button>
         </div>
     </div>
 </div>
@@ -252,6 +289,28 @@
     </div>
 </div>
 
+<!-- 导入智能体模板 -->
+<div class="modal-overlay hidden" id="importTemplateModal">
+    <div class="modal" style="max-width:520px;">
+        <div class="modal-header">
+            <span>📥 导入智能体模板</span>
+            <span style="cursor:pointer" id="closeImportTemplateBtn">✕</span>
+        </div>
+        <div class="modal-content">
+            <p class="import-template-hint">选择其他教师导出的 <code>.json</code> 模板文件，将自动创建智能体并尽量按名称关联本地知识库。</p>
+            <div class="form-group">
+                <label>模板文件</label>
+                <input type="file" id="importTemplateFile" accept=".json,application/json">
+            </div>
+            <div id="importTemplatePreview" class="import-template-preview hidden"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" id="cancelImportTemplateBtn">取消</button>
+            <button class="btn-primary" id="confirmImportTemplateBtn">一键导入</button>
+        </div>
+    </div>
+</div>
+
 <!-- 确认删除模态框 -->
 <div class="modal-overlay hidden" id="confirmDeleteModal">
     <div class="modal">
@@ -275,10 +334,18 @@
     var tab = (params.get('tab') || '').toLowerCase();
     if (!tab && location.hash) tab = location.hash.replace(/^#/, '').toLowerCase();
     if (tab !== 'knowledge') return;
-    var kbModal = document.getElementById('knowledgeModal');
-    if (kbModal) kbModal.classList.remove('hidden');
+    var viewAgents = document.getElementById('viewAgents');
+    var viewKnowledge = document.getElementById('viewKnowledge');
+    var createBtn = document.getElementById('createAgentBtn');
+    var pageTitle = document.getElementById('pageTitle');
+    if (viewAgents) viewAgents.classList.add('hidden');
+    if (viewKnowledge) viewKnowledge.classList.remove('hidden');
+    if (createBtn) createBtn.classList.add('hidden');
+    if (pageTitle) pageTitle.textContent = '📚 知识库工坊';
 })();
 </script>
+<script src="js/sidebar.js"></script>
+<script src="js/profile.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

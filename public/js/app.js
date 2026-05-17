@@ -201,6 +201,7 @@ function renderAgentList() {
             kbHtml +
             '<div class="card-actions">' +
             '<button class="icon-btn btn-test test-agent" data-id="' + agent.id + '">💬 体验对话</button>' +
+            '<button class="icon-btn btn-export export-agent-template" data-id="' + agent.id + '">📤 导出模板</button>' +
             '<button class="icon-btn btn-edit edit-agent" data-id="' + agent.id + '">✏️ 编辑配置</button>' +
             '<button class="icon-btn btn-delete delete-agent" data-id="' + agent.id + '">🗑 删除</button>' +
             '</div>' +
@@ -222,6 +223,138 @@ function renderAgentList() {
             openConfirmDeleteModal(btn.dataset.id);
         });
     });
+    container.querySelectorAll('.export-agent-template').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            exportAgentTemplate(btn.dataset.id);
+        });
+    });
+}
+
+var pendingImportTemplateFile = null;
+
+function parseFilenameFromDisposition(header) {
+    if (!header) return null;
+    var m = /filename\*=UTF-8''([^;]+)/i.exec(header);
+    if (m) {
+        try { return decodeURIComponent(m[1].trim()); } catch (e) { /* ignore */ }
+    }
+    m = /filename="([^"]+)"/i.exec(header);
+    return m ? m[1] : null;
+}
+
+async function exportAgentTemplate(agentId) {
+    try {
+        var token = getToken();
+        var headers = {};
+        if (token) headers.Authorization = token;
+        var res = await fetch(API_BASE + '/agents/' + encodeURIComponent(agentId) + '/export-template', {
+            headers: headers
+        });
+        if (res.status === 401) {
+            window.location.href = 'login.html';
+            return;
+        }
+        if (!res.ok) {
+            var err = await res.json().catch(function () { return {}; });
+            throw new Error(err.error || '导出失败');
+        }
+        var blob = await res.blob();
+        var filename = parseFilenameFromDisposition(res.headers.get('Content-Disposition')) || 'agent-template.json';
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('模板已下载', 'success');
+    } catch (err) {
+        showToast('导出模板失败：' + err.message, 'error');
+    }
+}
+
+function openImportTemplateModal() {
+    pendingImportTemplateFile = null;
+    var fileInput = document.getElementById('importTemplateFile');
+    if (fileInput) fileInput.value = '';
+    var preview = document.getElementById('importTemplatePreview');
+    if (preview) {
+        preview.classList.add('hidden');
+        preview.innerHTML = '';
+    }
+    document.getElementById('importTemplateModal').classList.remove('hidden');
+}
+
+function closeImportTemplateModal() {
+    document.getElementById('importTemplateModal').classList.add('hidden');
+    pendingImportTemplateFile = null;
+}
+
+function previewImportTemplateFile(file) {
+    var preview = document.getElementById('importTemplatePreview');
+    if (!preview || !file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+        try {
+            var data = JSON.parse(reader.result);
+            if (data.format !== 'edu-agent-template') {
+                preview.innerHTML = '<p class="import-template-warn">⚠️ 文件格式可能不是本平台模板</p>';
+            } else {
+                var kbCount = (data.knowledgeRefs || []).length;
+                preview.innerHTML =
+                    '<p><strong>模板名称：</strong>' + escapeHtml(data.templateName || data.agent.name || '—') + '</p>' +
+                    '<p><strong>智能体：</strong>' + escapeHtml(data.agent.name || '') + '</p>' +
+                    '<p><strong>场景：</strong>' + escapeHtml(data.agent.sceneCat || '') + ' · ' + escapeHtml(data.agent.baseModel || '') + '</p>' +
+                    (kbCount ? '<p><strong>关联知识库引用：</strong>' + kbCount + ' 项（导入时按名称匹配本地知识库）</p>' : '');
+            }
+            preview.classList.remove('hidden');
+        } catch (e) {
+            preview.innerHTML = '<p class="import-template-warn">无法解析 JSON：' + escapeHtml(e.message) + '</p>';
+            preview.classList.remove('hidden');
+        }
+    };
+    reader.readAsText(file, 'utf-8');
+}
+
+async function submitImportTemplate() {
+    var fileInput = document.getElementById('importTemplateFile');
+    var file = (fileInput && fileInput.files[0]) || pendingImportTemplateFile;
+    if (!file) {
+        showToast('请选择模板文件', 'error');
+        return;
+    }
+    try {
+        var token = getToken();
+        var headers = {};
+        if (token) headers.Authorization = token;
+        var form = new FormData();
+        form.append('file', file);
+        var res = await fetch(API_BASE + '/agents/import-template', {
+            method: 'POST',
+            headers: headers,
+            body: form
+        });
+        if (res.status === 401) {
+            window.location.href = 'login.html';
+            return;
+        }
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) throw new Error(data.error || '导入失败');
+
+        var msg = '已导入智能体「' + (data.agent && data.agent.name ? data.agent.name : '') + '」';
+        if (data.knowledgeLinked && data.knowledgeLinked.length) {
+            msg += '，已关联知识库：' + data.knowledgeLinked.join('、');
+        }
+        if (data.knowledgeMissing && data.knowledgeMissing.length) {
+            msg += '；未匹配：' + data.knowledgeMissing.join('、');
+        }
+        showToast(msg, 'success');
+        closeImportTemplateModal();
+        await loadAgents();
+    } catch (err) {
+        showToast('导入失败：' + err.message, 'error');
+    }
 }
 
 /* 渲染智能体表单中的知识库多选列表 */
@@ -251,13 +384,51 @@ function renderAgentKbList(selectedIds) {
    智能体 CRUD 操作
    ================================================================ */
 
+var SCENE_CAT_PRESETS = ['学科导师/学伴', '模拟仿真角色', '教学辅助工具'];
+
+function syncSceneCatChips() {
+    var input = document.getElementById('agentCatInput');
+    if (!input) return;
+    var value = input.value.trim();
+    document.querySelectorAll('.scene-cat-chip').forEach(function (chip) {
+        chip.classList.toggle('active', chip.getAttribute('data-value') === value);
+    });
+}
+
+function setAgentSceneCat(value) {
+    var input = document.getElementById('agentCatInput');
+    if (input) input.value = value || '';
+    syncSceneCatChips();
+}
+
+function getAgentSceneCat() {
+    var input = document.getElementById('agentCatInput');
+    return input ? input.value.trim() : '';
+}
+
+function initSceneCatPresets() {
+    var input = document.getElementById('agentCatInput');
+    var presets = document.getElementById('agentCatPresets');
+    if (!input || !presets || presets.dataset.bound === '1') return;
+    presets.dataset.bound = '1';
+
+    presets.querySelectorAll('.scene-cat-chip').forEach(function (chip) {
+        chip.addEventListener('click', function () {
+            setAgentSceneCat(chip.getAttribute('data-value') || '');
+            input.focus();
+        });
+    });
+
+    input.addEventListener('input', syncSceneCatChips);
+}
+
 /* 打开创建智能体模态框 */
 function openCreateModal() {
     document.getElementById('modalTitle').textContent = '创建教育智能体';
     document.getElementById('agentNameInput').value = '';
     document.getElementById('agentPromptInput').value = '';
     document.getElementById('agentModelSelect').value = 'DeepSeek-V2';
-    document.getElementById('agentCatInput').value = '';
+    setAgentSceneCat(SCENE_CAT_PRESETS[0]);
     document.getElementById('agentWorkflowSelect').value = '标准问答流';
     document.getElementById('agentWelcomeInput').value = '';
     document.getElementById('agentCoopCheck').checked = false;
@@ -276,7 +447,7 @@ function openEditModal(id) {
     document.getElementById('agentNameInput').value = agent.name || '';
     document.getElementById('agentPromptInput').value = agent.systemPrompt || '';
     document.getElementById('agentModelSelect').value = agent.baseModel || 'DeepSeek-V2';
-    document.getElementById('agentCatInput').value = agent.sceneCat || '';
+    setAgentSceneCat(agent.sceneCat || SCENE_CAT_PRESETS[0]);
     document.getElementById('agentWorkflowSelect').value = agent.workflow || '标准问答流';
     document.getElementById('agentWelcomeInput').value = agent.welcomeMsg || '';
     document.getElementById('agentCoopCheck').checked = agent.enableCoop || false;
@@ -306,7 +477,7 @@ async function saveAgent() {
     var name = document.getElementById('agentNameInput').value.trim();
     var prompt = document.getElementById('agentPromptInput').value.trim();
     var model = document.getElementById('agentModelSelect').value;
-    var cat = document.getElementById('agentCatInput').value.trim() || '学科导师/学伴';
+    var cat = getAgentSceneCat();
     var workflow = document.getElementById('agentWorkflowSelect').value;
     var welcome = document.getElementById('agentWelcomeInput').value.trim();
     var enableCoop = document.getElementById('agentCoopCheck').checked;
@@ -316,6 +487,10 @@ async function saveAgent() {
 
     if (!name || !prompt) {
         showToast('请填写智能体名称和系统提示词', 'error');
+        return;
+    }
+    if (!cat) {
+        showToast('请选择场景分类预设，或输入自定义分类', 'error');
         return;
     }
 
@@ -414,6 +589,24 @@ async function loadKnowledge() {
     }
 }
 
+/* 知识库来源：upload 上传 | manual 手动创建 */
+function getKbSourceType(kb) {
+    if (kb.sourceType === 'upload' || kb.sourceType === 'manual') return kb.sourceType;
+    if (kb.sourceFile || kb.hasSourceFile) return 'upload';
+    return 'manual';
+}
+
+function kbSourceBadgeHtml(kb) {
+    if (getKbSourceType(kb) === 'manual') {
+        return '<span class="kb-source-badge kb-source-manual" title="手动创建的知识库">✏️ 手动</span>';
+    }
+    return '<span class="kb-source-badge kb-source-upload" title="上传文件创建的知识库">📤 上传</span>';
+}
+
+function kbCardClass(kb) {
+    return getKbSourceType(kb) === 'manual' ? 'kb-card kb-card--manual' : 'kb-card kb-card--upload';
+}
+
 /* 渲染知识库列表（支持搜索过滤） */
 function renderKnowledgeList(filter) {
     var grid = document.getElementById('kbGrid');
@@ -451,8 +644,10 @@ function renderKnowledgeList(filter) {
                 }).join('') +
                 '</div>';
         }
+        var isManual = getKbSourceType(kb) === 'manual';
+        var downloadTitle = isManual ? '下载 TXT 文件' : '下载原始文件';
         var downloadBtnHtml = (kb.hasSourceFile || kb.sourceFile)
-            ? '<button class="kb-action-btn download-kb" data-id="' + kb.id + '" title="下载原始文件">📥</button>'
+            ? '<button class="kb-action-btn download-kb" data-id="' + kb.id + '" title="' + downloadTitle + '">📥</button>'
             : '';
         var actionsHtml = '';
         if (isTeacher) {
@@ -473,10 +668,12 @@ function renderKnowledgeList(filter) {
         var createdAt = kb.createdAt ? formatDate(kb.createdAt) : '未知';
         var createdBy = kb.createdBy || '未知';
 
-        return '<div class="kb-card">' +
+        return '<div class="' + kbCardClass(kb) + '">' +
             '<div class="kb-card-header">' +
             '<div class="kb-card-title">📄 ' + escapeHtml(kb.name) +
-            ' <span class="kb-file-badge">' + fileType + '</span></div>' +
+            ' <span class="kb-file-badge">' + fileType + '</span>' +
+            kbSourceBadgeHtml(kb) +
+            '</div>' +
             actionsHtml +
             '</div>' +
             '<div class="kb-card-preview">' +
@@ -518,7 +715,7 @@ async function downloadKnowledgeFile(id) {
     var kb = knowledgeBases.find(function(k) { return k.id === id; });
     if (!kb) return;
     if (!kb.hasSourceFile && !kb.sourceFile) {
-        showToast('该知识库无原始上传文件', 'error');
+        showToast('该知识库没有可下载的文件', 'error');
         return;
     }
     var token = getToken();
@@ -565,6 +762,7 @@ function viewKnowledge(id) {
         '<span class="kb-meta-item">📝 ' + charCount + ' 字</span>' +
         '<span class="kb-meta-item">📅 创建: ' + createdAt + '</span>' +
         (updatedAt ? '<span class="kb-meta-item">✏️ 更新: ' + updatedAt + '</span>' : '') +
+        ' ' + kbSourceBadgeHtml(kb) +
         '</div>';
     if (kb.linkedAgents && kb.linkedAgents.length > 0) {
         metaHtml += '<div style="margin-top:6px;"><span style="font-size:0.8rem;color:#94a3b8;">关联智能体：</span>' +
@@ -574,7 +772,8 @@ function viewKnowledge(id) {
             '</div>';
     }
     if (kb.hasSourceFile || kb.sourceFile) {
-        metaHtml += '<div style="margin-top:8px;"><span class="kb-meta-item">📁 已保存原始文件：' +
+        var fileLabel = getKbSourceType(kb) === 'manual' ? '已保存 TXT 文件' : '已保存原始文件';
+        metaHtml += '<div style="margin-top:8px;"><span class="kb-meta-item">📁 ' + fileLabel + '：' +
             escapeHtml(kb.originalFileName || kb.name) + '</span></div>';
     }
     document.getElementById('kbViewMeta').innerHTML = metaHtml;
@@ -585,6 +784,7 @@ function viewKnowledge(id) {
         /\.pdf$/i.test(kb.originalFileName || kb.name || '');
     if (kb.hasSourceFile || kb.sourceFile) {
         downloadBtn.classList.remove('hidden');
+        downloadBtn.textContent = getKbSourceType(kb) === 'manual' ? '📥 下载 TXT' : '📥 下载原始文件';
     } else {
         downloadBtn.classList.add('hidden');
     }
@@ -881,23 +1081,46 @@ function getTabFromUrl() {
 }
 
 function setTabUI(tab) {
+    var viewSettings = document.getElementById('viewSettings');
+    if (viewSettings) viewSettings.classList.add('hidden');
+    var settingsBtn = document.getElementById('settingsBtn');
+    if (settingsBtn) settingsBtn.classList.remove('active');
+
     document.querySelectorAll('.nav-item[data-tab]').forEach(function(n) { n.classList.remove('active'); });
     var nav = document.querySelector('.nav-item[data-tab="' + tab + '"]');
     if (nav) nav.classList.add('active');
-    var kbModal = document.getElementById('knowledgeModal');
-    if (!kbModal) return;
-    if (tab === 'knowledge') kbModal.classList.remove('hidden');
-    else kbModal.classList.add('hidden');
+
+    var viewAgents = document.getElementById('viewAgents');
+    var viewKnowledge = document.getElementById('viewKnowledge');
+    var createAgentBtn = document.getElementById('createAgentBtn');
+    var pageTitle = document.getElementById('pageTitle');
+    var isKnowledge = tab === 'knowledge';
+    var user = getUser();
+
+    if (viewAgents) viewAgents.classList.toggle('hidden', isKnowledge);
+    if (viewKnowledge) viewKnowledge.classList.toggle('hidden', !isKnowledge);
+    if (createAgentBtn) {
+        var hideCreate = isKnowledge || (user && user.role === 'student');
+        createAgentBtn.classList.toggle('hidden', hideCreate);
+    }
+    if (pageTitle) {
+        pageTitle.textContent = isKnowledge ? '📚 知识库工坊' : '🤖 教育智能体工作台';
+    }
 }
 
 function switchToTab(tab) {
+    if (typeof closeProfileSettings === 'function') {
+        closeProfileSettings({ skipRestore: true, force: true });
+    }
     setTabUI(tab);
     if (tab === 'knowledge') loadKnowledge();
     else loadAgents();
 }
 
 function applyTabFromUrlSync() {
-    if (getTabFromUrl() === 'knowledge') setTabUI('knowledge');
+    var tab = getTabFromUrl();
+    if (tab === 'knowledge') setTabUI('knowledge');
+    else setTabUI('agents');
 }
 
 /* 初始化主页面 */
@@ -908,14 +1131,46 @@ async function initPage() {
     await loadAgents();
     await loadKnowledge();
 
-    /* 退出登录 */
-    document.getElementById('logoutBtn').addEventListener('click', function() {
-        deleteCookie('user');
-        window.location.href = 'login.html';
-    });
+    if (typeof initProfileSettings === 'function') {
+        initProfileSettings({
+            hideWhenOpen: ['#viewAgents', '#viewKnowledge', '#createAgentBtn', '#importTemplateBtn'],
+            pageTitleEl: '#pageTitle',
+            pageTitleOpen: '⚙️ 个人设置',
+            captureState: function () {
+                var kb = document.getElementById('viewKnowledge');
+                return kb && !kb.classList.contains('hidden') ? 'knowledge' : 'agents';
+            },
+            restoreState: function (tab) {
+                var t = tab === 'knowledge' ? 'knowledge' : 'agents';
+                setTabUI(t);
+                if (t === 'knowledge') loadKnowledge();
+                else loadAgents();
+            }
+        });
+    }
+
+    initSceneCatPresets();
 
     /* 智能体模态框事件 */
     document.getElementById('createAgentBtn').addEventListener('click', openCreateModal);
+    var importTplBtn = document.getElementById('importTemplateBtn');
+    if (importTplBtn) {
+        importTplBtn.addEventListener('click', openImportTemplateModal);
+    }
+    document.getElementById('closeImportTemplateBtn').addEventListener('click', closeImportTemplateModal);
+    document.getElementById('cancelImportTemplateBtn').addEventListener('click', closeImportTemplateModal);
+    document.getElementById('confirmImportTemplateBtn').addEventListener('click', submitImportTemplate);
+    var importTplFile = document.getElementById('importTemplateFile');
+    if (importTplFile) {
+        importTplFile.addEventListener('change', function () {
+            var f = importTplFile.files[0];
+            pendingImportTemplateFile = f || null;
+            if (f) previewImportTemplateFile(f);
+        });
+    }
+    document.getElementById('importTemplateModal').addEventListener('click', function (e) {
+        if (e.target === document.getElementById('importTemplateModal')) closeImportTemplateModal();
+    });
     document.getElementById('closeModalBtn').addEventListener('click', closeAgentModal);
     document.getElementById('cancelModalBtn').addEventListener('click', closeAgentModal);
     document.getElementById('saveAgentBtn').addEventListener('click', saveAgent);
@@ -937,13 +1192,6 @@ async function initPage() {
     document.getElementById('confirmDeleteModal').addEventListener('click', function(e) {
         if (e.target === document.getElementById('confirmDeleteModal')) closeConfirmDeleteModal();
     });
-
-    function closeKnowledgeModal() {
-        document.getElementById('knowledgeModal').classList.add('hidden');
-        switchToTab('agents');
-    }
-    document.getElementById('closeKbModal').addEventListener('click', closeKnowledgeModal);
-    document.getElementById('closeKbBtn').addEventListener('click', closeKnowledgeModal);
 
     /* 知识库搜索 */
     document.getElementById('kbSearchInput').addEventListener('input', function() {
@@ -1071,8 +1319,10 @@ async function initPage() {
         document.getElementById('createKbBtn').style.display = 'none';
     }
     var analyticsNav = document.getElementById('analyticsNav');
-    if (analyticsNav && user && user.role === 'teacher') {
-        analyticsNav.classList.remove('hidden');
+    var studentsNav = document.getElementById('studentsNav');
+    if (user && user.role === 'teacher') {
+        if (analyticsNav) analyticsNav.classList.remove('hidden');
+        if (studentsNav) studentsNav.classList.remove('hidden');
     }
 
     /* 侧边栏导航切换 */
