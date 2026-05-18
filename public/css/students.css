@@ -34,6 +34,11 @@
     background: #f0f7ff;
 }
 
+.students-header {
+    flex-shrink: 0;
+    min-width: 0;
+}
+
 .students-header .page-subtitle {
     margin: 4px 0 0;
     font-size: 0.85rem;
@@ -268,6 +273,26 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    flex-wrap: wrap;
+}
+
+.students-pagination .pagination-size-label {
+    font-size: 0.85rem;
+    color: #64748b;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.students-pagination .students-page-size-select {
+    padding: 6px 10px;
+    min-width: 64px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: white;
+    font-size: 0.85rem;
+    color: #334155;
+    cursor: pointer;
 }
 
 .students-pagination .btn-pagination {

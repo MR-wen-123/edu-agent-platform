@@ -7,6 +7,7 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/profile.css">
+    <script src="js/index-boot.js"></script>
 </head>
 <body class="app-layout">
 <div class="toast-container" id="toastContainer"></div>
@@ -18,23 +19,11 @@
             <p class="sidebar-tagline">教育智能体平台</p>
         </div>
         <div class="nav-menu">
-            <div class="nav-item active" data-tab="agents"><span class="nav-emoji" aria-hidden="true">🤖</span><span class="nav-label">智能体中心</span></div>
-            <div class="nav-item" data-tab="knowledge"><span class="nav-emoji" aria-hidden="true">📚</span><span class="nav-label">知识库工坊</span></div>
-            <a class="nav-item nav-link hidden" id="analyticsNav" href="analytics.html"><span class="nav-emoji" aria-hidden="true">📊</span><span class="nav-label">学情分析</span></a>
-            <a class="nav-item nav-link hidden" id="studentsNav" href="students.html"><span class="nav-emoji" aria-hidden="true">👥</span><span class="nav-label">学生管理</span></a>
+            <div class="nav-item active" data-tab="agents" data-nav="agents"><span class="nav-emoji" aria-hidden="true">🤖</span><span class="nav-label">智能体中心</span></div>
+            <div class="nav-item" data-tab="knowledge" data-nav="knowledge"><span class="nav-emoji" aria-hidden="true">📚</span><span class="nav-label">知识库工坊</span></div>
+            <a class="nav-item nav-link hidden" id="analyticsNav" href="analytics.html" data-nav="analytics"><span class="nav-emoji" aria-hidden="true">📊</span><span class="nav-label">学情分析</span></a>
+            <a class="nav-item nav-link hidden" id="studentsNav" href="students.html" data-nav="students"><span class="nav-emoji" aria-hidden="true">👥</span><span class="nav-label">学生管理</span></a>
         </div>
-        <script>
-        (function () {
-            var params = new URLSearchParams(location.search);
-            var tab = (params.get('tab') || '').toLowerCase();
-            if (!tab && location.hash) tab = location.hash.replace(/^#/, '').toLowerCase();
-            if (tab !== 'knowledge') return;
-            var agentsNav = document.querySelector('.nav-item[data-tab="agents"]');
-            var kbNav = document.querySelector('.nav-item[data-tab="knowledge"]');
-            if (agentsNav) agentsNav.classList.remove('active');
-            if (kbNav) kbNav.classList.add('active');
-        })();
-        </script>
         <div class="sidebar-footer">
             💻 国产模型栈<br>DeepSeek · 豆包 · 智谱 · 文心
         </div>
@@ -328,22 +317,6 @@
     </div>
 </div>
 
-<script>
-(function () {
-    var params = new URLSearchParams(location.search);
-    var tab = (params.get('tab') || '').toLowerCase();
-    if (!tab && location.hash) tab = location.hash.replace(/^#/, '').toLowerCase();
-    if (tab !== 'knowledge') return;
-    var viewAgents = document.getElementById('viewAgents');
-    var viewKnowledge = document.getElementById('viewKnowledge');
-    var createBtn = document.getElementById('createAgentBtn');
-    var pageTitle = document.getElementById('pageTitle');
-    if (viewAgents) viewAgents.classList.add('hidden');
-    if (viewKnowledge) viewKnowledge.classList.remove('hidden');
-    if (createBtn) createBtn.classList.add('hidden');
-    if (pageTitle) pageTitle.textContent = '📚 知识库工坊';
-})();
-</script>
 <script src="js/sidebar.js"></script>
 <script src="js/profile.js"></script>
 <script src="js/app.js"></script>

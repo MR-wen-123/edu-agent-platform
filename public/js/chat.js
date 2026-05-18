@@ -2,7 +2,7 @@
 var API_BASE = '/api';
 var agent = null;
 var conversationHistory = [];
-var autoVoice = true;
+var autoVoice = false;
 var recognition = null;
 var isRecording = false;
 var isEnglishAgent = false;
@@ -729,6 +729,7 @@ async function switchAgent(agentId) {
 /* 语音播放相关状态变量 */
 var speechTimer = null;
 var speechSessionId = 0;
+var lastSpeechCancelAt = 0;
 var autoVoiceToken = 0;
 var currentSpeakingBtn = null;
 var cachedSpeechVoices = [];
@@ -807,17 +808,41 @@ function applyUtteranceVoice(utterance, lang) {
 /* 停止当前朗读（新回复、切换智能体、用户发消息时调用） */
 function stopSpeechPlayback() {
     speechSessionId++;
-    if (speechTimer) {
-        clearInterval(speechTimer);
-        speechTimer = null;
-    }
-    if (window.speechSynthesis) {
-        window.speechSynthesis.cancel();
+    clearSpeechTimer();
+    var syn = window.speechSynthesis;
+    if (syn && (syn.speaking || syn.pending)) {
+        syn.cancel();
+        lastSpeechCancelAt = Date.now();
     }
     if (currentSpeakingBtn) {
         currentSpeakingBtn.innerHTML = currentSpeakingBtn.getAttribute('data-label') || '朗读';
         currentSpeakingBtn = null;
     }
+}
+
+function getSpeechCancelCooldownMs() {
+    return isEdgeBrowser() ? 580 : 400;
+}
+
+/** 自动播报：等 sendMessage 等触发的 cancel 冷却结束后再读，避免句首被吞 */
+function scheduleAutoVoiceSpeak(btn, text, token) {
+    function attempt() {
+        if (token !== autoVoiceToken) return;
+        var syn = window.speechSynthesis;
+        var cooldown = getSpeechCancelCooldownMs();
+        var elapsed = Date.now() - lastSpeechCancelAt;
+        if (elapsed < cooldown) {
+            setTimeout(attempt, cooldown - elapsed + 20);
+            return;
+        }
+        if (syn && (syn.speaking || syn.pending)) {
+            stopSpeechPlayback();
+            setTimeout(attempt, cooldown);
+            return;
+        }
+        speakText(btn, text);
+    }
+    attempt();
 }
 
 /* 停止全部语音：TTS、回听音频，并重置消息区朗读按钮 */
@@ -855,18 +880,100 @@ function finishSpeechPlayback(sessionId) {
     }
 }
 
+/* Chromium / Edge TTS：cancel 后立即 speak 会吞句首，靠延迟与单次预热修复（勿重复句首文字） */
+function isEdgeBrowser() {
+    return /Edg\//i.test(navigator.userAgent || '');
+}
+
+function getSpeechTiming() {
+    if (isEdgeBrowser()) {
+        return { startDelay: 320, partGap: 80, primeDelay: 100 };
+    }
+    return { startDelay: 150, partGap: 50, primeDelay: 75 };
+}
+
+function clearSpeechTimer() {
+    if (speechTimer) {
+        clearInterval(speechTimer);
+        speechTimer = null;
+    }
+}
+
+function beginSpeechSession(skipCancel) {
+    clearSpeechTimer();
+    speechSessionId++;
+    if (!skipCancel && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+    }
+    return speechSessionId;
+}
+
+function primeChromiumSpeech(sessionId, delayMs) {
+    setTimeout(function() {
+        if (sessionId !== speechSessionId) return;
+        var syn = window.speechSynthesis;
+        if (!syn || !syn.speaking) return;
+        try {
+            if (syn.paused) syn.resume();
+            else {
+                syn.pause();
+                syn.resume();
+            }
+        } catch (e) { /* ignore */ }
+    }, delayMs);
+}
+
+function startSpeechKeepalive(sessionId, partsLength, getIndex) {
+    clearSpeechTimer();
+    var lastPrime = 0;
+    speechTimer = setInterval(function() {
+        if (sessionId !== speechSessionId) {
+            clearSpeechTimer();
+            return;
+        }
+        var syn = window.speechSynthesis;
+        if (!syn) return;
+        if (syn.speaking) {
+            var now = Date.now();
+            if (now - lastPrime > 8000) {
+                lastPrime = now;
+                primeChromiumSpeech(sessionId, 0);
+            }
+        } else if (getIndex() >= partsLength) {
+            clearSpeechTimer();
+        }
+    }, 4000);
+}
+
 /* 使用 Web Speech API 朗读文本，支持中英混合 */
-function speakText(btn, text) {
+function speakText(btn, text, options) {
+    options = options || {};
     if (!window.speechSynthesis) return;
 
-    if (currentSpeakingBtn === btn && window.speechSynthesis.speaking) {
+    var syn = window.speechSynthesis;
+    if (currentSpeakingBtn === btn && syn.speaking) {
         stopSpeechPlayback();
         return;
     }
 
-    stopSpeechPlayback();
-    var sessionId = speechSessionId;
+    if (options.waitAfterCancel) {
+        var waitMs = getSpeechCancelCooldownMs() - (Date.now() - lastSpeechCancelAt);
+        if (waitMs > 0 || (syn && (syn.speaking || syn.pending))) {
+            setTimeout(function() {
+                speakText(btn, text, { waitAfterCancel: true });
+            }, Math.max(waitMs, 40) + (syn && (syn.speaking || syn.pending) ? 80 : 0));
+            return;
+        }
+    }
 
+    var sessionId;
+    if (syn.speaking || syn.pending || currentSpeakingBtn) {
+        sessionId = beginSpeechSession(false);
+    } else {
+        sessionId = beginSpeechSession(true);
+    }
+
+    refreshSpeechVoices();
     var cleaned = sanitizeTextForSpeech(text);
     var parts = splitTextByLanguage(cleaned);
     if (!parts.some(function(p) { return isSpeakableFragment(p.text); })) {
@@ -874,11 +981,30 @@ function speakText(btn, text) {
         return;
     }
     var index = 0;
+    var spokeFirst = false;
+    var timing = getSpeechTiming();
     currentSpeakingBtn = btn;
     if (!btn.getAttribute('data-label')) {
         btn.setAttribute('data-label', btn.innerHTML);
     }
     btn.innerHTML = '停止';
+
+    function speakUtterance(part, isFirstSegment) {
+        var utterance = new SpeechSynthesisUtterance(part.text.trim());
+        applyUtteranceVoice(utterance, part.lang);
+
+        function onPartDone() {
+            if (sessionId !== speechSessionId) return;
+            setTimeout(speakPart, timing.partGap);
+        }
+        utterance.onend = onPartDone;
+        utterance.onerror = onPartDone;
+        syn.resume();
+        syn.speak(utterance);
+        if (isFirstSegment && timing.primeDelay) {
+            primeChromiumSpeech(sessionId, timing.primeDelay);
+        }
+    }
 
     function speakPart() {
         if (sessionId !== speechSessionId || !currentSpeakingBtn) {
@@ -895,38 +1021,18 @@ function speakText(btn, text) {
             speakPart();
             return;
         }
-        var utterance = new SpeechSynthesisUtterance(part.text.trim());
-        applyUtteranceVoice(utterance, part.lang);
 
-        function onPartDone() {
-            if (sessionId !== speechSessionId) return;
-            speakPart();
-        }
-        utterance.onend = onPartDone;
-        utterance.onerror = onPartDone;
-        window.speechSynthesis.speak(utterance);
+        var isFirst = !spokeFirst;
+        spokeFirst = true;
+        speakUtterance(part, isFirst);
     }
 
-    speakPart();
-
-    speechTimer = setInterval(function() {
-        if (sessionId !== speechSessionId) {
-            clearInterval(speechTimer);
-            speechTimer = null;
-            return;
-        }
-        if (window.speechSynthesis.speaking) {
-            if (window.speechSynthesis.paused) {
-                window.speechSynthesis.resume();
-            } else {
-                window.speechSynthesis.pause();
-                window.speechSynthesis.resume();
-            }
-        } else if (index >= parts.length) {
-            clearInterval(speechTimer);
-            speechTimer = null;
-        }
-    }, 5000);
+    syn.resume();
+    setTimeout(function() {
+        if (sessionId !== speechSessionId) return;
+        speakPart();
+        startSpeechKeepalive(sessionId, parts.length, function() { return index; });
+    }, timing.startDelay);
 }
 
 /* 朗读前清理：去掉分隔线、Markdown 符号等不应念出的内容 */
@@ -1244,12 +1350,8 @@ function addBotMessage(text, speechAnalysis, skipHistory) {
     
     if (autoVoice) {
         var token = ++autoVoiceToken;
-        stopSpeechPlayback();
-        setTimeout(function() {
-            if (token !== autoVoiceToken) return;
-            var voiceBtn = div.querySelector('.voice-msg-btn');
-            if (voiceBtn) speakText(voiceBtn, text);
-        }, 300);
+        var voiceBtn = div.querySelector('.voice-msg-btn');
+        if (voiceBtn) scheduleAutoVoiceSpeak(voiceBtn, text, token);
     }
 }
 
@@ -1434,6 +1536,14 @@ function toggleRecording() {
 /* 初始化自动播报开关按钮 */
 function initVoiceControl() {
     var btn = document.getElementById('voiceToggleBtn');
+    if (!btn) return;
+    if (autoVoice) {
+        btn.classList.add('active');
+        btn.innerHTML = '自动播报(开)';
+    } else {
+        btn.classList.remove('active');
+        btn.innerHTML = '自动播报(关)';
+    }
     btn.addEventListener('click', function() {
         autoVoice = !autoVoice;
         if (autoVoice) {
@@ -1468,14 +1578,13 @@ function initVoiceButtons() {
             playAudio(btn, audioUrl);
             return;
         }
-        var text = btn.getAttribute('data-text') || '';
-        if (!text) {
-            var bubble = btn.closest('.message');
-            if (bubble) {
-                var b = bubble.querySelector('.message-bubble');
-                if (b) text = b.textContent;
-            }
+        var text = '';
+        var msgEl = btn.closest('.message');
+        if (msgEl) {
+            var bubble = msgEl.querySelector('.message-bubble');
+            if (bubble) text = (bubble.textContent || '').trim();
         }
+        if (!text) text = (btn.getAttribute('data-text') || '').trim();
         if (text) speakText(btn, text);
     });
 }

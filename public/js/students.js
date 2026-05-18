@@ -79,6 +79,10 @@ function formatCreatedAt(iso) {
     }
 }
 
+function isStudentDisabled(s) {
+    return s && s.disabled !== false;
+}
+
 function getSearchQuery() {
     var el = document.getElementById('studentSearch');
     return el ? el.value.trim().toLowerCase() : '';
@@ -160,10 +164,11 @@ function renderTable() {
     var slice = filteredStudents.slice(start, start + tablePageSize);
 
     tbody.innerHTML = slice.map(function(s, i) {
-        var statusCls = s.disabled ? 'disabled' : 'active';
-        var statusText = s.disabled ? '已禁用' : '正常';
-        var toggleLabel = s.disabled ? '恢复' : '禁用';
-        var toggleCls = s.disabled ? 'primary' : 'warn';
+        var disabled = isStudentDisabled(s);
+        var statusCls = disabled ? 'disabled' : 'active';
+        var statusText = disabled ? '已禁用' : '正常';
+        var toggleLabel = disabled ? '恢复' : '禁用';
+        var toggleCls = disabled ? 'primary' : 'warn';
         return '<tr data-id="' + escapeHtml(String(s.id)) + '">' +
             '<td class="col-num">' + (start + i + 1) + '</td>' +
             '<td class="col-user"><strong>' + escapeHtml(s.username) + '</strong></td>' +
@@ -172,7 +177,7 @@ function renderTable() {
             '<td class="col-time text-muted">' + formatCreatedAt(s.createdAt) + '</td>' +
             '<td class="col-actions"><div class="row-actions">' +
             '<button type="button" class="btn-row primary btn-reset-pwd" data-id="' + escapeHtml(String(s.id)) + '" data-name="' + escapeHtml(s.username) + '">重置密码</button>' +
-            '<button type="button" class="btn-row ' + toggleCls + ' btn-toggle-status" data-id="' + escapeHtml(String(s.id)) + '" data-name="' + escapeHtml(s.username) + '" data-disabled="' + (s.disabled ? '0' : '1') + '">' + toggleLabel + '</button>' +
+            '<button type="button" class="btn-row ' + toggleCls + ' btn-toggle-status" data-id="' + escapeHtml(String(s.id)) + '" data-name="' + escapeHtml(s.username) + '" data-will-disable="' + (disabled ? '0' : '1') + '">' + toggleLabel + '</button>' +
             '<button type="button" class="btn-row danger btn-delete-student" data-id="' + escapeHtml(String(s.id)) + '" data-name="' + escapeHtml(s.username) + '">删除</button>' +
             '</div></td></tr>';
     }).join('');
@@ -184,7 +189,7 @@ function renderTable() {
     });
     tbody.querySelectorAll('.btn-toggle-status').forEach(function(btn) {
         btn.addEventListener('click', function() {
-            openToggleModal(btn.dataset.id, btn.dataset.name, btn.dataset.disabled === '1');
+            openToggleModal(btn.dataset.id, btn.dataset.name, btn.dataset.willDisable === '1');
         });
     });
     tbody.querySelectorAll('.btn-delete-student').forEach(function(btn) {
@@ -325,6 +330,16 @@ async function initPage() {
             renderTable();
         }, 200);
     });
+
+    var pageSizeSelect = document.getElementById('studentsPageSizeSelect');
+    if (pageSizeSelect) {
+        pageSizeSelect.value = String(tablePageSize);
+        pageSizeSelect.addEventListener('change', function() {
+            tablePageSize = parseInt(pageSizeSelect.value, 10) || 15;
+            tablePage = 1;
+            renderTable();
+        });
+    }
 
     document.getElementById('prevPageBtn').addEventListener('click', function() {
         goStudentsPage(tablePage - 1);

@@ -66,7 +66,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (params.get('registered') === '1') {
         var registeredUser = params.get('username') || '';
-        showSuccess('注册成功！请使用学生身份登录' + (registeredUser ? '（用户名：' + registeredUser + '）' : ''));
+        showSuccess('注册成功！账号待教师启用后方可登录' + (registeredUser ? '（用户名：' + registeredUser + '）' : ''));
         if (registeredUser) {
             document.getElementById('username').value = registeredUser;
         }

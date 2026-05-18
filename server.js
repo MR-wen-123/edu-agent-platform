@@ -45,6 +45,7 @@ const { createStudentPrivacy } = require('./lib/student-privacy');
 const { hashPassword, verifyPassword, migrateUserPasswords } = require('./lib/password');
 const userAdmin = require('./lib/user-admin');
 const userProfile = require('./lib/user-profile');
+const { assignAgentIcon } = require('./lib/agent-icon');
 
 const kbPdfDeps = () => ({
     readJSON,
@@ -418,7 +419,7 @@ app.post('/api/register', (req, res) => {
         password: hashPassword(password),
         role: 'student',
         email: email || '',
-        disabled: false,
+        disabled: true,
         createdAt: new Date().toISOString()
     };
 
@@ -427,7 +428,7 @@ app.post('/api/register', (req, res) => {
 
     res.json({
         success: true,
-        message: '注册成功，请使用学生身份登录',
+        message: '注册成功，账号默认未启用，请联系任课教师开通后再登录',
         userId: newUserId,
         username,
         role: 'student'
@@ -447,7 +448,7 @@ function verifyToken(req, res, next) {
     if (!user) {
         return res.status(401).json({ success: false, message: '登录失效，请重新登录' });
     }
-    if (user.disabled && user.role === 'student') {
+    if (user.role === 'student' && userAdmin.isStudentDisabled(user)) {
         return res.status(403).json({ success: false, message: '账号已被禁用，请联系任课教师' });
     }
 
@@ -465,7 +466,7 @@ app.post('/api/login', (req, res) => {
     const user = users.find((u) => u.username === username && u.role === role);
 
     if (user && verifyPassword(password, user.password)) {
-        if (user.disabled) {
+        if (user.role === 'student' && userAdmin.isStudentDisabled(user)) {
             return res.json({ success: false, message: '账号已被禁用，请联系任课教师' });
         }
         if (user.role === 'student') {
@@ -529,8 +530,15 @@ app.get('/api/agents', verifyToken, (req, res) => {
 });
 app.get('/api/agent-icons', verifyToken, (req, res) => {
     try {
-        const iconsFile = path.join(dataDir, 'agent-icons.json');
-        const icons = JSON.parse(fs.readFileSync(iconsFile, 'utf-8'));
+        const agents = readJSON(agentsFile, defaultAgents);
+        const icons = readAgentIcons();
+        let changed = false;
+        agents.forEach((a) => {
+            if (!a.id || icons[a.id]) return;
+            icons[a.id] = assignAgentIcon(a).slice(0, 8);
+            changed = true;
+        });
+        if (changed) writeAgentIcons(icons);
         res.json(icons);
     } catch (err) { res.json({}); }
 });
@@ -543,7 +551,13 @@ app.post('/api/agents', verifyToken, (req, res) => {
         const newAgent = { ...req.body, id: Date.now().toString() };
         agents.push(newAgent);
         writeJSON(agentsFile, agents);
-        res.status(201).json(newAgent);
+
+        const icons = readAgentIcons();
+        const customIcon = req.body && req.body.icon ? String(req.body.icon).trim() : '';
+        icons[newAgent.id] = (customIcon || assignAgentIcon(newAgent)).slice(0, 8);
+        writeAgentIcons(icons);
+
+        res.status(201).json({ ...newAgent, icon: icons[newAgent.id] });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 app.put('/api/agents/:id', verifyToken, (req, res) => {
@@ -567,6 +581,11 @@ app.delete('/api/agents/:id', verifyToken, (req, res) => {
         let agents = readJSON(agentsFile, defaultAgents);
         agents = agents.filter(a => a.id !== req.params.id);
         writeJSON(agentsFile, agents);
+        const icons = readAgentIcons();
+        if (icons[req.params.id]) {
+            delete icons[req.params.id];
+            writeAgentIcons(icons);
+        }
         res.status(204).send();
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -645,11 +664,11 @@ app.post('/api/agents/import-template', verifyToken, (req, res, next) => {
         agents.push(result.agent);
         writeJSON(agentsFile, agents);
 
-        if (result.icon) {
-            const icons = readAgentIcons();
-            icons[result.agent.id] = result.icon.slice(0, 8);
-            writeAgentIcons(icons);
-        }
+        const icons = readAgentIcons();
+        const importedIcon = result.icon ? String(result.icon).trim() : '';
+        icons[result.agent.id] = (importedIcon || assignAgentIcon(result.agent)).slice(0, 8);
+        writeAgentIcons(icons);
+        result.icon = icons[result.agent.id];
 
         res.status(201).json({
             success: true,

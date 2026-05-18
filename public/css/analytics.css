@@ -46,6 +46,7 @@
 
 .analytics-header {
     flex-shrink: 0;
+    min-width: 0;
 }
 
 .analytics-main .page-subtitle {
@@ -78,9 +79,6 @@
     align-items: center;
     padding: 12px 20px 14px;
     background: #f0f7ff;
-    position: sticky;
-    top: 0;
-    z-index: 20;
     border-bottom: 1px solid #e2e8f0;
 }
 

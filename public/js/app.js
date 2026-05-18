@@ -153,6 +153,7 @@ async function apiFetch(url, options) {
    ================================================================ */
 
 var agents = [];
+var agentIconMap = {};
 var knowledgeBases = [];
 var currentEditAgentId = null;
 var currentDeleteAgentId = null;
@@ -165,9 +166,23 @@ var kbPollTimer = null;
    智能体数据加载与渲染
    ================================================================ */
 
+/* 加载智能体图标映射 */
+async function loadAgentIcons() {
+    try {
+        agentIconMap = await apiFetch('/agent-icons');
+    } catch (e) {
+        agentIconMap = {};
+    }
+}
+
+function getAgentIcon(agentId) {
+    return (agentId && agentIconMap[agentId]) ? agentIconMap[agentId] : '🤖';
+}
+
 /* 加载智能体列表 */
 async function loadAgents() {
     agents = await apiFetch('/agents');
+    await loadAgentIcons();
     renderAgentList();
 }
 
@@ -190,7 +205,9 @@ function renderAgentList() {
             }
         }
         return '<div class="agent-card" data-id="' + agent.id + '">' +
+            '<div class="agent-card-body">' +
             '<div class="card-header">' +
+            '<span class="agent-card-icon" aria-hidden="true">' + getAgentIcon(agent.id) + '</span>' +
             '<span class="agent-name">' + agent.name +
             '<span class="agent-badge">' + agent.sceneCat + '</span></span>' +
             '</div>' +
@@ -199,11 +216,12 @@ function renderAgentList() {
             '</div>' +
             '<div><span class="model-chip">' + agent.baseModel + '</span></div>' +
             kbHtml +
+            '</div>' +
             '<div class="card-actions">' +
-            '<button class="icon-btn btn-test test-agent" data-id="' + agent.id + '">💬 体验对话</button>' +
-            '<button class="icon-btn btn-export export-agent-template" data-id="' + agent.id + '">📤 导出模板</button>' +
-            '<button class="icon-btn btn-edit edit-agent" data-id="' + agent.id + '">✏️ 编辑配置</button>' +
-            '<button class="icon-btn btn-delete delete-agent" data-id="' + agent.id + '">🗑 删除</button>' +
+            '<button type="button" class="icon-btn btn-test test-agent" data-id="' + agent.id + '" title="体验对话">💬 体验</button>' +
+            '<button type="button" class="icon-btn btn-export export-agent-template" data-id="' + agent.id + '" title="导出模板">📤 导出</button>' +
+            '<button type="button" class="icon-btn btn-edit edit-agent" data-id="' + agent.id + '" title="编辑配置">✏️ 编辑</button>' +
+            '<button type="button" class="icon-btn btn-delete delete-agent" data-id="' + agent.id + '" title="删除智能体">🗑 删除</button>' +
             '</div>' +
             '</div>';
     }).join('');
@@ -1081,6 +1099,10 @@ function getTabFromUrl() {
 }
 
 function setTabUI(tab) {
+    var root = document.documentElement;
+    root.classList.remove('tab-agents', 'tab-knowledge');
+    root.classList.add(tab === 'knowledge' ? 'tab-knowledge' : 'tab-agents');
+
     var viewSettings = document.getElementById('viewSettings');
     if (viewSettings) viewSettings.classList.add('hidden');
     var settingsBtn = document.getElementById('settingsBtn');
@@ -1150,6 +1172,8 @@ async function initPage() {
     }
 
     initSceneCatPresets();
+
+    document.documentElement.classList.add('app-ready');
 
     /* 智能体模态框事件 */
     document.getElementById('createAgentBtn').addEventListener('click', openCreateModal);
@@ -1321,8 +1345,13 @@ async function initPage() {
     var analyticsNav = document.getElementById('analyticsNav');
     var studentsNav = document.getElementById('studentsNav');
     if (user && user.role === 'teacher') {
+        document.documentElement.classList.add('teacher-user');
         if (analyticsNav) analyticsNav.classList.remove('hidden');
         if (studentsNav) studentsNav.classList.remove('hidden');
+    } else {
+        document.documentElement.classList.remove('teacher-user');
+        if (analyticsNav) analyticsNav.classList.add('hidden');
+        if (studentsNav) studentsNav.classList.add('hidden');
     }
 
     /* 侧边栏导航切换 */

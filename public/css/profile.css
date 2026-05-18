@@ -37,6 +37,11 @@
 .user-info .btn-icon-settings,
 .user-info .btn-icon-logout {
     margin-left: 2px;
+    flex-shrink: 0;
+}
+
+.user-info .user-avatar {
+    flex-shrink: 0;
 }
 
 /* 用户名 + 角色标签：长用户名时标签不随父级拉宽 */

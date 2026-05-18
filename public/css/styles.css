@@ -43,17 +43,68 @@ body.app-layout {
 .logo-area h1 { font-size: 1.4rem; color: #1e6f5c; }
 .logo-area p { font-size: 0.8rem; color: #94a3b8; margin-top: 5px; }
 
-/* 导航菜单：固定高度、不内滚，避免点击链接触发焦点滚到底部 */
+/* 导航菜单：固定顺序，当前页高亮不改变视觉位置 */
 .nav-menu {
     flex: 0 0 auto;
     overflow: visible;
+    display: flex;
+    flex-direction: column;
 }
+
+.nav-menu .nav-item[data-nav="agents"] { order: 1; }
+.nav-menu .nav-item[data-nav="knowledge"] { order: 2; }
+.nav-menu .nav-item[data-nav="analytics"] { order: 3; }
+.nav-menu .nav-item[data-nav="students"] { order: 4; }
+
+/* 首页首屏：教师菜单、知识库 Tab 在 app.js 前即就位，避免闪烁 */
+html.teacher-user #analyticsNav.hidden,
+html.teacher-user #studentsNav.hidden {
+    display: flex !important;
+}
+
+html.tab-knowledge #viewAgents {
+    display: none !important;
+}
+
+html.tab-knowledge #viewKnowledge {
+    display: flex !important;
+    flex-direction: column;
+    min-height: 0;
+}
+
+html.tab-knowledge #createAgentBtn {
+    display: none !important;
+}
+
+html.tab-knowledge .nav-item[data-nav="agents"] {
+    background: transparent;
+    color: inherit;
+    font-weight: normal;
+}
+
+html.tab-knowledge .nav-item[data-nav="knowledge"] {
+    background: #1e6f5c;
+    color: #fff;
+    font-weight: 600;
+}
+
+html:not(.app-ready) .agents-grid,
+html:not(.app-ready) .kb-panel {
+    opacity: 0;
+}
+
+html.app-ready .agents-grid,
+html.app-ready .kb-panel {
+    opacity: 1;
+    transition: opacity 0.12s ease;
+}
+
 .nav-item {
     padding: 12px 16px;
     border-radius: 12px;
     cursor: pointer;
     margin-bottom: 8px;
-    transition: 0.2s;
+    transition: background-color 0.12s ease, color 0.12s ease;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -98,7 +149,14 @@ body.app-layout {
 }
 
 /* 主内容区 */
-.main-content { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.main-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
 
 .main-view {
     flex: 1;
@@ -123,15 +181,67 @@ body.app-layout {
     background: white;
     padding: 16px 24px;
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
+    align-content: center;
+    gap: 12px 16px;
     border-bottom: 1px solid #e2edf2;
+    flex-shrink: 0;
+    min-width: 0;
+    z-index: 2;
 }
-.page-title h2 { font-size: 1.4rem; color: #1e293b; }
-.header-right { display: flex; align-items: center; gap: 16px; }
+
+.page-title {
+    flex: 1 1 12rem;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.page-title h2 {
+    font-size: clamp(1rem, 2.2vw, 1.4rem);
+    color: #1e293b;
+    line-height: 1.35;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.page-title .page-subtitle {
+    margin: 4px 0 0;
+    font-size: 0.85rem;
+    color: #64748b;
+    font-weight: normal;
+    line-height: 1.4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+}
+
+.header-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px 12px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+}
 
 /* 用户信息 */
-.user-info { display: flex; align-items: center; gap: 12px; }
+.user-info {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px 10px;
+    min-width: 0;
+    flex-shrink: 1;
+}
 .user-avatar {
     width: 36px;
     height: 36px;
@@ -217,43 +327,102 @@ body.app-layout {
 .btn-green:hover { background: #059669; }
 
 /* ================================================================
-   智能体卡片网格
+   智能体卡片网格（响应式）
    ================================================================ */
-#viewAgents {
+#viewAgents,
+#viewKnowledge {
     min-height: 0;
+    display: flex;
+    flex-direction: column;
 }
 
 .agents-grid {
     flex: 1;
-    padding: 24px;
+    padding: clamp(12px, 2vw, 24px);
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 20px;
+    grid-template-columns: 1fr;
+    grid-auto-rows: max-content;
+    align-content: start;
+    align-items: stretch;
+    gap: clamp(12px, 1.5vw, 16px);
+    overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior: contain;
     min-height: 0;
+    width: 100%;
+    box-sizing: border-box;
 }
 
-/* 智能体卡片 */
+/* 智能体卡片：同行等高（grid stretch），按钮区贴底且不被裁切 */
 .agent-card {
     background: white;
-    border-radius: 20px;
-    padding: 20px;
+    border-radius: clamp(12px, 1.2vw, 16px);
+    padding: clamp(12px, 1.5vw, 16px) clamp(14px, 1.8vw, 18px);
     box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+    width: 100%;
+    max-width: 100%;
+    align-self: stretch;
+    justify-self: stretch;
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+    position: relative;
+    z-index: 0;
+    box-sizing: border-box;
 }
-.card-header { margin-bottom: 12px; }
-.agent-name { font-weight: 600; color: #1e293b; }
+
+.agent-card-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.card-header {
+    margin-bottom: 8px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.agent-card-icon {
+    font-size: 1.65rem;
+    line-height: 1.2;
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.agent-card .agent-name {
+    flex: 1;
+    min-width: 0;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    font-weight: 600;
+    color: #1e293b;
+    font-size: clamp(0.88rem, 1.6vw, 0.95rem);
+    line-height: 1.35;
+}
 .agent-badge {
     background: #e0f2fe;
     color: #0369a1;
     font-size: 0.65rem;
     padding: 2px 8px;
     border-radius: 12px;
-    margin-left: 8px;
+    margin-left: 0;
+    flex-shrink: 0;
 }
 .agent-role {
     color: #64748b;
-    font-size: 0.9rem;
-    margin-bottom: 12px;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    margin-bottom: 8px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
 .model-chip {
     background: #f1f5f9;
@@ -292,8 +461,109 @@ body.app-layout {
     border-radius: 6px;
 }
 
-/* 卡片操作按钮 */
-.card-actions { display: flex; gap: 8px; margin-top: 16px; }
+/* 卡片操作按钮：flex 换行；margin-top:auto 在同行等高时贴底 */
+.agent-card .card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: clamp(6px, 1vw, 8px);
+    margin-top: auto;
+    padding-top: 12px;
+    flex-shrink: 0;
+    width: 100%;
+}
+
+.agent-card .card-actions .icon-btn {
+    flex: 1 1 calc(50% - 4px);
+    min-width: calc(50% - 4px);
+    max-width: 100%;
+    padding: clamp(6px, 1vw, 8px) clamp(6px, 1.2vw, 10px);
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: white;
+    cursor: pointer;
+    font-size: clamp(0.72rem, 1.4vw, 0.8rem);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: all 0.15s;
+    white-space: nowrap;
+    box-sizing: border-box;
+}
+
+/* ≥520px：双列卡片 */
+@media (min-width: 520px) {
+    .agents-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* ≥960px：自适应多列，单列宽度有上下限 */
+@media (min-width: 960px) {
+    .agents-grid {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+        justify-content: start;
+    }
+
+    .agent-card {
+        max-width: min(100%, 360px);
+        justify-self: stretch;
+    }
+}
+
+/* ≥1200px：卡片较宽时按钮单行四列 */
+@media (min-width: 1200px) {
+    .agent-card .card-actions .icon-btn {
+        flex: 1 1 calc(25% - 6px);
+        min-width: calc(25% - 6px);
+    }
+}
+
+/* 视口高度较矮：压缩描述行数，网格内滚动，不裁切按钮 */
+@media (max-height: 720px) {
+    .agent-role {
+        -webkit-line-clamp: 1;
+    }
+
+    .agents-grid {
+        gap: 12px;
+    }
+
+    .agent-card {
+        padding-top: 10px;
+        padding-bottom: 10px;
+    }
+
+    .agent-card .card-actions {
+        padding-top: 8px;
+    }
+}
+
+/* ≥1600px：限制单列最大宽度，避免卡片过宽留白 */
+@media (min-width: 1600px) {
+    .agents-grid {
+        grid-template-columns: repeat(auto-fill, minmax(280px, 320px));
+    }
+
+    .agent-card {
+        max-width: 320px;
+        justify-self: stretch;
+    }
+}
+
+/* 极窄屏：略减内边距 */
+@media (max-width: 400px) {
+    .agents-grid {
+        padding: 10px;
+        gap: 10px;
+    }
+
+    .agent-card .card-actions .icon-btn {
+        font-size: 0.72rem;
+        padding: 6px 4px;
+    }
+}
+
 .icon-btn {
     padding: 8px 14px;
     border: 1px solid #e2e8f0;
@@ -544,12 +814,14 @@ body.app-layout {
    ================================================================ */
 
 .kb-panel {
-    flex: 1;
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
     min-height: 0;
-    overflow: hidden;
-    padding: 24px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: clamp(12px, 2vw, 24px);
     background: #f0f7ff;
 }
 
@@ -685,19 +957,21 @@ body.app-layout {
     margin-bottom: 16px;
 }
 
-/* 知识库列表网格 */
+/* 知识库列表网格：在面板内自然增高，不足高度时由 .kb-panel 整体滚动 */
 .kb-grid {
     display: grid;
     grid-template-columns: 1fr;
     gap: 14px;
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
+    flex: 0 0 auto;
+    min-height: min-content;
+    overflow: visible;
     padding-right: 6px;
+    padding-bottom: 4px;
 }
 
 /* 知识库区域滚动条 */
 .kb-scroll,
+.kb-panel,
 .kb-panel .kb-grid,
 .kb-content-view,
 #agentKbList {
@@ -706,6 +980,7 @@ body.app-layout {
 }
 
 .kb-scroll::-webkit-scrollbar,
+.kb-panel::-webkit-scrollbar,
 .kb-panel .kb-grid::-webkit-scrollbar,
 .kb-content-view::-webkit-scrollbar,
 #agentKbList::-webkit-scrollbar {
@@ -714,6 +989,7 @@ body.app-layout {
 }
 
 .kb-scroll::-webkit-scrollbar-track,
+.kb-panel::-webkit-scrollbar-track,
 .kb-panel .kb-grid::-webkit-scrollbar-track,
 .kb-content-view::-webkit-scrollbar-track,
 #agentKbList::-webkit-scrollbar-track {
@@ -722,6 +998,7 @@ body.app-layout {
 }
 
 .kb-scroll::-webkit-scrollbar-thumb,
+.kb-panel::-webkit-scrollbar-thumb,
 .kb-panel .kb-grid::-webkit-scrollbar-thumb,
 .kb-content-view::-webkit-scrollbar-thumb,
 #agentKbList::-webkit-scrollbar-thumb {
@@ -730,6 +1007,7 @@ body.app-layout {
 }
 
 .kb-scroll::-webkit-scrollbar-thumb:hover,
+.kb-panel::-webkit-scrollbar-thumb:hover,
 .kb-panel .kb-grid::-webkit-scrollbar-thumb:hover,
 .kb-content-view::-webkit-scrollbar-thumb:hover,
 #agentKbList::-webkit-scrollbar-thumb:hover {
@@ -940,6 +1218,52 @@ body.app-layout {
     }
 }
 
+@media (max-width: 900px) {
+    .header-bar {
+        padding: 12px 16px;
+    }
+
+    .header-right {
+        flex: 1 1 100%;
+        justify-content: flex-start;
+    }
+
+    .page-title h2 {
+        white-space: normal;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+    }
+}
+
 @media (max-width: 780px) {
-    .main-content { padding: 20px; }
+    .header-bar {
+        padding: 10px 12px;
+        gap: 10px;
+    }
+
+    .header-right .btn-primary,
+    .header-right .btn-secondary {
+        padding: 8px 12px;
+        font-size: 0.85rem;
+    }
+
+    .kb-panel {
+        padding: 12px;
+    }
+
+    .agents-grid {
+        padding: 12px;
+    }
+}
+
+@media (max-width: 520px) {
+    .header-right {
+        width: 100%;
+    }
+
+    .user-info {
+        flex: 1 1 auto;
+        justify-content: flex-end;
+    }
 }

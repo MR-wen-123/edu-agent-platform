@@ -1,5 +1,5 @@
 /**
- * 侧栏导航：避免点击/聚焦时菜单区滚到底部（焦点 scrollIntoView）
+ * 侧栏导航：统一顺序（见 styles.css data-nav + order），避免跳转后当前项视觉上“掉到底部”
  */
 (function () {
     if ('scrollRestoration' in history) {
@@ -10,32 +10,9 @@
         return document.querySelector('.sidebar .nav-menu');
     }
 
-    function resetNavMenuScroll() {
+    function init() {
         var menu = getNavMenu();
         if (menu) menu.scrollTop = 0;
-    }
-
-    function bindNavLinks() {
-        document.querySelectorAll('.sidebar a.nav-link').forEach(function (link) {
-            link.addEventListener('mousedown', function (e) {
-                if (e.button !== 0) return;
-                e.preventDefault();
-                resetNavMenuScroll();
-            });
-            link.addEventListener('click', resetNavMenuScroll);
-        });
-
-        var menu = getNavMenu();
-        if (menu) {
-            menu.addEventListener('focusin', function () {
-                requestAnimationFrame(resetNavMenuScroll);
-            });
-        }
-    }
-
-    function init() {
-        resetNavMenuScroll();
-        bindNavLinks();
     }
 
     if (document.readyState === 'loading') {
