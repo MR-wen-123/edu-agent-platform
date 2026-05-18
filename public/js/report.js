@@ -94,7 +94,13 @@ function renderReport(report) {
                 '<p class="summary-meta">' + escapeHtml(s.messageCount + ' 条消息 · ' + (s.updatedAt || '').slice(0, 16).replace('T', ' ')) + '</p>' +
                 '<p class="summary-text"><strong>讨论要点：</strong>' + escapeHtml(s.summaryLine) + '</p>';
             if (s.lastReply) {
-                summariesHtml += '<p class="summary-text"><strong>最近回复：</strong>' + escapeHtml(s.lastReply) + '</p>';
+                var aiBadge = window.AiGenerated ? AiGenerated.badgeHtml('text') : '<span class="ai-gen-badge">AI生成</span>';
+                summariesHtml +=
+                    '<p class="summary-text summary-text--ai">' +
+                    aiBadge +
+                    '<strong>最近回复：</strong>' +
+                    escapeHtml(s.lastReply) +
+                    '</p>';
             }
             summariesHtml += '</li>';
         });

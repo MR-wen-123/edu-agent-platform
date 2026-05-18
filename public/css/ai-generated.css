@@ -1,0 +1,95 @@
+/* AI 生成内容标识（文字 / 图片 / 视频 / 动画 / 语音） */
+.ai-gen-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.62rem;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.04em;
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: #64748b;
+    background: rgba(100, 116, 139, 0.1);
+    border: 1px solid rgba(100, 116, 139, 0.22);
+    white-space: nowrap;
+    user-select: none;
+    vertical-align: middle;
+    flex-shrink: 0;
+}
+
+.ai-gen-block {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    max-width: 100%;
+    gap: 4px;
+}
+
+.ai-gen-block__label-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1;
+}
+
+.ai-gen-block__body {
+    max-width: 100%;
+}
+
+.ai-gen-block__body .message-bubble {
+    margin: 0;
+}
+
+/* 机器人消息：气泡 + 标识 */
+.bot-message .message-content .ai-gen-block {
+    text-align: left;
+}
+
+/* 发音反馈（AI 分析） */
+.speech-feedback.ai-gen-block {
+    display: block;
+    max-width: min(100%, 520px);
+    margin-top: 6px;
+}
+
+.speech-feedback.ai-gen-block .ai-gen-block__label-row {
+    margin-bottom: 2px;
+}
+
+/* 思考中 */
+.message-bubble.typing-wrap {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 12px 18px;
+    background: white;
+    border: 1px solid #dbecf2;
+    border-radius: 24px;
+}
+
+.message-bubble.typing-wrap .typing {
+    padding: 0;
+    border: none;
+    background: transparent;
+}
+
+/* 周报等段落内联标识 */
+.summary-text--ai,
+.report-ai-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px 8px;
+}
+
+.summary-text--ai .ai-gen-badge,
+.report-ai-line .ai-gen-badge {
+    margin-top: 2px;
+}
+
+.summary-text--ai > strong,
+.report-ai-line > strong {
+    flex-shrink: 0;
+}

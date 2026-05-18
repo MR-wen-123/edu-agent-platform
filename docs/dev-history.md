@@ -14,7 +14,11 @@
 - 教师学生账号管理（列表、重置密码、禁用/恢复、删除）
 - 学生隐私与联邦学习、语音录音回听、智能体模板导入导出
 - 登录/注册校园风 UI、知识库来源标识与手动 TXT 落盘
-- 语音交互功能（语音输入、发音纠错、朗读）
+- 智能体自动图标、侧栏导航顺序与首页防闪烁、响应式布局优化
+- 语音交互功能（语音输入、发音纠错、朗读；自动播报默认关闭）
+- 新注册学生默认禁用、学生列表每页条数可选
+- AI 生成内容标识（对话回复、发音反馈、思考中、周报摘录等）
+- 知识库查看弹框与编辑弹框统一外围布局与滚动体验
 - 学生/教师角色权限控制（密码 bcrypt 哈希存储）
 - 现代化登录/注册界面
 
@@ -707,6 +711,82 @@ npm start
 
 ---
 
+### 阶段十四：布局体验、语音播报与学生账号（2026-05-17）
+
+#### 50. 智能体卡片与知识库工坊布局
+**用户问题**: 视口变矮时卡片按钮被裁切；知识库列表被工具栏挡住；窄屏顶栏错位  
+**解决方案**:
+- 智能体卡片：`agent-card-body` 分区、去掉 `height:100%` + `overflow:hidden` 裁切；`grid-auto-rows: max-content`
+- 知识库：`.kb-panel` 整体滚动，列表不再被压成 0 高度；顶栏 `flex-wrap` 与 `min-width:0`
+- 学情分析：移除工具栏 `position: sticky`，矮窗口下可滚到底部
+
+**相关文件**: `public/css/styles.css`、`public/js/app.js`
+
+#### 51. 侧栏导航顺序与跨页闪烁
+**用户问题**: 点击学情分析/学生管理后当前项“跳到底部”；从子页回首页侧栏与主区闪烁  
+**解决方案**:
+- 四页统一顺序：智能体中心 → 知识库工坊 → 学情分析 → 学生管理；修正 `analytics.html` DOM 顺序
+- `data-nav` + CSS `order` 固定视觉顺序
+- `public/js/index-boot.js` 在首屏前设置 `tab-agents` / `tab-knowledge` 与 `teacher-user`，避免教师菜单迟显与 Tab 错页
+- 精简 `sidebar.js`，移除易引发闪烁的 `mousedown preventDefault`
+
+**相关文件**: `public/js/index-boot.js`、`public/js/sidebar.js`、`public/index.html`、`public/analytics.html`、`public/students.html`
+
+#### 52. 学生管理增强
+**用户请求**: 列表支持每页条数；新注册学生默认禁用  
+**解决方案**:
+- 分页区「每页 10/15/20/30/50」下拉
+- 注册 API `disabled: true`；`isStudentDisabled()` 统一判定（仅显式 `false` 为启用），修复列表误显示「禁用」无「恢复」
+- 删除学生时同步清理 `agent-icons.json` 条目
+
+**相关文件**: `lib/user-admin.js`、`server.js`、`public/js/students.js`、`public/students.html`
+
+#### 53. 对话页语音朗读与自动播报
+**用户问题**: Edge 句首被吞、自动播报开启后重复句首、发消息后再开自动播报仍吞字  
+**解决方案**:
+- 取消句首重复垫字；`cancel` 仅在确有播放时调用；自动播报 `scheduleAutoVoiceSpeak` 等待冷却后再 `speak`
+- Chromium 单次 `pause/resume` 与启动延迟；朗读文本优先取自消息气泡
+- **自动播报默认关闭**（`autoVoice = false`，按钮初始「自动播报(关)」）
+
+**相关文件**: `public/js/chat.js`、`public/chat.html`
+
+#### 54. 智能体创建自动分配图标
+**用户请求**: 新建智能体不要默认机器人，按类别与风格自动图标并保存  
+**解决方案**:
+- `lib/agent-icon.js`：按场景分类、工作流、名称/提示词关键词匹配 emoji，写入 `data/agent-icons.json`
+- `POST /api/agents`、模板导入无图标时自动生成；`GET /api/agent-icons` 为无图标旧数据补全
+- 工作台卡片展示 `agent-card-icon`
+
+**相关文件**: `lib/agent-icon.js`、`server.js`、`public/js/app.js`、`public/css/styles.css`
+
+---
+
+### 阶段十五：合规标识与知识库弹框体验（2026-05-17）
+
+#### 55. AI 生成内容标识
+**用户请求**: 在 AI 生成的文字等内容旁加上「AI生成」标识，视觉合理；朗读旁不需要标识  
+**解决方案**:
+- 新增 `public/css/ai-generated.css`、`public/js/ai-generated.js` 统一小标签样式（悬停提示类型说明）
+- 对话页：智能体回复气泡、发音反馈（含用户语音 AI 分析）、「AI 正在思考…」加载态展示标识
+- 学习周报：对话摘要中「最近回复」摘录旁展示标识
+- 系统错误类机器人消息不展示标识；**朗读**按钮旁不展示语音类标识
+- `buildBotMessageHtml` / `AiGenerated.botBubbleHtml` 等复用构建逻辑
+
+**相关文件**: `public/js/ai-generated.js`、`public/css/ai-generated.css`、`public/js/chat.js`、`public/chat.html`、`public/js/report.js`、`public/report.html`
+
+#### 56. 知识库查看弹框与编辑弹框样式统一
+**用户请求**: 知识库工坊「查看」弹框外围样式与「编辑」一致  
+**解决方案**:
+- `#kbViewModal` 纳入与 `#kbEditModal` 相同的 flex 列布局、`overflow: hidden` 外框与 `.modal-content` 圆角滚动条
+- 查看弹框内 `.kb-content-view` 取消独立 `60vh` 滚动，由 `.modal-content` 统一滚动，避免双层滚动条
+
+**相关文件**: `public/css/styles.css`、`public/index.html`
+
+#### 57. 演示文档
+**说明**: 新增 `docs/presentation-ppt-text.txt`，按 12 页结构输出可直接粘贴 PowerPoint 的标题与正文（约 8 分钟讲解节奏）
+
+---
+
 ## 🤖 部署方案
 
 ### Render 免费部署
@@ -729,5 +809,5 @@ npm start
 ---
 
 **最后更新**: 2026年5月17日  
-**版本**: v1.6.0  
-**更新内容**: 学生删除与分页跳转、知识库手动 TXT/来源标识、智能体模板、隐私与语音录音、登录注册 UI、弹框圆角滚动条、学情图表整数刻度、周报 PDF 与对话语种修复；README 排版校准
+**版本**: v2.0  
+**更新内容**: AI 生成内容「AI生成」标识（对话/周报/发音反馈/思考中，朗读旁不标识）、知识库查看弹框与编辑弹框统一布局与滚动、演示 PPT 纯文本稿（`docs/presentation-ppt-text.txt`）；并包含 v1.7.0 的布局优化、侧栏防闪烁、学生默认禁用、自动图标与语音播报修复等能力

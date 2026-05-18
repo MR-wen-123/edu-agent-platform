@@ -646,10 +646,11 @@ html.app-ready .kb-panel {
     gap: 12px;
 }
 
-/* 智能体 / 知识库创建·编辑弹框：内层滚动，圆角滚动条贴合弹框外轮廓 */
+/* 智能体 / 知识库创建·编辑·查看弹框：内层滚动，圆角滚动条贴合弹框外轮廓 */
 #agentModal .modal,
 #kbCreateModal .modal,
-#kbEditModal .modal {
+#kbEditModal .modal,
+#kbViewModal .modal {
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -660,13 +661,16 @@ html.app-ready .kb-panel {
 #kbCreateModal .modal-header,
 #kbCreateModal .modal-footer,
 #kbEditModal .modal-header,
-#kbEditModal .modal-footer {
+#kbEditModal .modal-footer,
+#kbViewModal .modal-header,
+#kbViewModal .modal-footer {
     flex-shrink: 0;
 }
 
 #agentModal .modal-content,
 #kbCreateModal .modal-content,
-#kbEditModal .modal-content {
+#kbEditModal .modal-content,
+#kbViewModal .modal-content {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -677,13 +681,15 @@ html.app-ready .kb-panel {
 
 #agentModal .modal-content::-webkit-scrollbar,
 #kbCreateModal .modal-content::-webkit-scrollbar,
-#kbEditModal .modal-content::-webkit-scrollbar {
+#kbEditModal .modal-content::-webkit-scrollbar,
+#kbViewModal .modal-content::-webkit-scrollbar {
     width: 8px;
 }
 
 #agentModal .modal-content::-webkit-scrollbar-track,
 #kbCreateModal .modal-content::-webkit-scrollbar-track,
-#kbEditModal .modal-content::-webkit-scrollbar-track {
+#kbEditModal .modal-content::-webkit-scrollbar-track,
+#kbViewModal .modal-content::-webkit-scrollbar-track {
     background: #f1f5f9;
     border-radius: 999px;
     margin: 8px 6px;
@@ -691,7 +697,8 @@ html.app-ready .kb-panel {
 
 #agentModal .modal-content::-webkit-scrollbar-thumb,
 #kbCreateModal .modal-content::-webkit-scrollbar-thumb,
-#kbEditModal .modal-content::-webkit-scrollbar-thumb {
+#kbEditModal .modal-content::-webkit-scrollbar-thumb,
+#kbViewModal .modal-content::-webkit-scrollbar-thumb {
     background: #94a3b8;
     border-radius: 999px;
     border: 2px solid #f1f5f9;
@@ -700,13 +707,15 @@ html.app-ready .kb-panel {
 
 #agentModal .modal-content::-webkit-scrollbar-thumb:hover,
 #kbCreateModal .modal-content::-webkit-scrollbar-thumb:hover,
-#kbEditModal .modal-content::-webkit-scrollbar-thumb:hover {
+#kbEditModal .modal-content::-webkit-scrollbar-thumb:hover,
+#kbViewModal .modal-content::-webkit-scrollbar-thumb:hover {
     background: #64748b;
 }
 
 #agentModal .modal-content::-webkit-scrollbar-corner,
 #kbCreateModal .modal-content::-webkit-scrollbar-corner,
-#kbEditModal .modal-content::-webkit-scrollbar-corner {
+#kbEditModal .modal-content::-webkit-scrollbar-corner,
+#kbViewModal .modal-content::-webkit-scrollbar-corner {
     background: transparent;
 }
 
@@ -1132,6 +1141,14 @@ html.app-ready .kb-panel {
     line-height: 1.8;
     font-size: 0.95rem;
     color: #334155;
+}
+
+/* 查看弹框：与编辑弹框一致，由 .modal-content 统一滚动 */
+#kbViewModal .kb-content-view {
+    max-height: none;
+    overflow: visible;
+    min-height: 250px;
+    box-sizing: border-box;
 }
 
 /* ================================================================

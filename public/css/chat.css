@@ -310,6 +310,11 @@ body {
 /* 机器人消息气泡 */
 .bot-message .message-bubble { background: white; border: 1px solid #dbecf2; }
 
+.bot-message .ai-gen-block .message-bubble {
+    background: white;
+    border: 1px solid #dbecf2;
+}
+
 /* 思考中动画文字 */
 .typing { color: #6c8b9e; }
 

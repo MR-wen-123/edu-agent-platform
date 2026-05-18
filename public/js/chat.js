@@ -96,22 +96,46 @@ async function clearChatSessionOnServer(agentId) {
     });
 }
 
-function speechFeedbackHtml(speechAnalysis) {
+function speechFeedbackHtml(speechAnalysis, extraClass) {
     if (!speechAnalysis) return '';
-    var html = '<div class="speech-feedback speech-feedback--user">';
-    html += '<div class="speech-feedback-title">发音反馈</div>';
-    html += '<span class="speech-score">评分 ' + speechAnalysis.score + ' 分</span>';
+    extraClass = extraClass || ' speech-feedback--user';
+    var inner = '<div class="speech-feedback-title">发音反馈</div>';
+    inner += '<span class="speech-score">评分 ' + speechAnalysis.score + ' 分</span>';
     if (speechAnalysis.corrections && speechAnalysis.corrections.length > 0) {
-        html += '<br><strong>纠正建议:</strong>';
+        inner += '<br><strong>纠正建议:</strong>';
         speechAnalysis.corrections.forEach(function (c) {
-            html += '<br><span class="speech-correction">"' + escapeHtml(c.original) + '"</span> → <span class="speech-suggestion">"' + escapeHtml(c.corrected) + '"</span>';
+            inner += '<br><span class="speech-correction">"' + escapeHtml(c.original) + '"</span> → <span class="speech-suggestion">"' + escapeHtml(c.corrected) + '"</span>';
         });
     }
     if (speechAnalysis.suggestions && speechAnalysis.suggestions.length > 0) {
-        html += '<br><strong>改进建议:</strong> ' + escapeHtml(speechAnalysis.suggestions.join('；'));
+        inner += '<br><strong>改进建议:</strong> ' + escapeHtml(speechAnalysis.suggestions.join('；'));
     }
-    html += '</div>';
-    return html;
+    if (window.AiGenerated && AiGenerated.speechFeedbackShell) {
+        return AiGenerated.speechFeedbackShell(inner, extraClass);
+    }
+    return '<div class="speech-feedback' + extraClass + '">' + inner + '</div>';
+}
+
+function buildBotMessageHtml(text, speechAnalysis, ts, isAiContent) {
+    isAiContent = isAiContent !== false;
+    var escaped = escapeHtml(text);
+    var content = '<div class="message-content">';
+    if (isAiContent && window.AiGenerated) {
+        content += AiGenerated.botBubbleHtml(escaped);
+    } else {
+        content += '<div class="message-bubble">' + escaped + '</div>';
+    }
+    content += messageTimeHtml(ts);
+    content += '</div>';
+    if (speechAnalysis) {
+        content += speechFeedbackHtml(speechAnalysis, '');
+    }
+    if (isAiContent && window.AiGenerated) {
+        content += AiGenerated.botActionsHtml(escaped);
+    } else {
+        content += '<button type="button" class="voice-msg-btn" data-text="' + escaped + '">朗读</button>';
+    }
+    return content;
 }
 
 function voiceRecordingPlayUrl(audioId) {
@@ -123,15 +147,7 @@ function renderBotMessageUI(text, speechAnalysis, ts) {
     var container = document.getElementById('chatMessages');
     var div = document.createElement('div');
     div.className = 'message bot-message';
-    var content = '<div class="message-content">';
-    content += '<div class="message-bubble">' + escapeHtml(text) + '</div>';
-    content += messageTimeHtml(ts);
-    content += '</div>';
-    if (speechAnalysis) {
-        content += speechFeedbackHtml(speechAnalysis).replace(' speech-feedback--user', '');
-    }
-    content += '<button class="voice-msg-btn" data-text="' + escapeHtml(text) + '">朗读</button>';
-    div.innerHTML = content;
+    div.innerHTML = buildBotMessageHtml(text, speechAnalysis, ts, true);
     container.appendChild(div);
     container.scrollTop = container.scrollHeight;
 }
@@ -510,7 +526,7 @@ async function sendQuestionImageUrl(imageUrl, previewUrl, noteText) {
         }
     } catch (err) {
         hideTyping();
-        addBotMessage('题目图片处理失败：' + err.message, null);
+        addBotMessage('题目图片处理失败：' + err.message, null, false, false);
         showToast(err.message, 'error');
     } finally {
         if (blobUrl) URL.revokeObjectURL(blobUrl);
@@ -581,7 +597,7 @@ async function sendQuestionImage(file) {
         }
     } catch (err) {
         hideTyping();
-        addBotMessage('题目图片处理失败：' + err.message, null);
+        addBotMessage('题目图片处理失败：' + err.message, null, false, false);
         showToast(err.message, 'error');
     } finally {
         URL.revokeObjectURL(previewUrl);
@@ -1306,7 +1322,7 @@ function escapeHtml(text) {
 }
 
 /* 在聊天区域添加一条机器人/智能体消息 */
-function addBotMessage(text, speechAnalysis, skipHistory) {
+function addBotMessage(text, speechAnalysis, skipHistory, isAiContent) {
     var container = document.getElementById('chatMessages');
     if (!container) {
         console.error('chatMessages container not found');
@@ -1315,33 +1331,10 @@ function addBotMessage(text, speechAnalysis, skipHistory) {
     var div = document.createElement('div');
     div.className = 'message bot-message';
     var ts = skipHistory ? null : nowTimestamp();
-
-    var content = '<div class="message-content">';
-    content += '<div class="message-bubble">' + escapeHtml(text) + '</div>';
-    content += messageTimeHtml(ts);
-    content += '</div>';
-
-    if (speechAnalysis) {
-        content += '<div class="speech-feedback">';
-        content += '<span class="speech-score">发音评分: ' + speechAnalysis.score + '分</span>';
-        if (speechAnalysis.corrections && speechAnalysis.corrections.length > 0) {
-            content += '<br><strong>纠正建议:</strong>';
-            speechAnalysis.corrections.forEach(function(c) {
-                content += '<br><span class="speech-correction">"' + escapeHtml(c.original) + '"</span> -> <span class="speech-suggestion">"' + escapeHtml(c.corrected) + '"</span>';
-            });
-        }
-        if (speechAnalysis.suggestions && speechAnalysis.suggestions.length > 0) {
-            content += '<br><strong>改进建议:</strong>' + speechAnalysis.suggestions.join('; ');
-        }
-        content += '</div>';
-    }
-    
-    content += '<button class="voice-msg-btn" data-text="' + escapeHtml(text) + '">朗读</button>';
-    
-    div.innerHTML = content;
+    div.innerHTML = buildBotMessageHtml(text, speechAnalysis, ts, isAiContent);
     container.appendChild(div);
     container.scrollTop = container.scrollHeight;
-    
+
     if (!skipHistory) {
         conversationHistory.push({ role: 'assistant', content: text });
         displayLog.push({ role: 'assistant', type: 'text', text: text, at: ts });
@@ -1361,7 +1354,9 @@ function showTyping() {
     var div = document.createElement('div');
     div.className = 'message bot-message';
     div.id = 'typing-indicator';
-    div.innerHTML = '<div class="message-bubble typing">AI 正在思考...</div>';
+    div.innerHTML = window.AiGenerated
+        ? AiGenerated.typingBubbleHtml()
+        : '<div class="message-bubble typing">AI 正在思考…</div>';
     container.appendChild(div);
     container.scrollTop = container.scrollHeight;
 }
@@ -1439,7 +1434,7 @@ async function sendMessage(isVoice) {
         addBotMessage(data.reply, null);
     } catch (err) {
         hideTyping();
-        addBotMessage('请求失败：' + err.message, null);
+        addBotMessage('请求失败：' + err.message, null, false, false);
     }
 }
 

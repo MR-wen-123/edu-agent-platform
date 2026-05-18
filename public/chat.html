@@ -6,6 +6,7 @@
     <title>智能体对话 - 智教未来</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="stylesheet" href="css/chat.css">
+    <link rel="stylesheet" href="css/ai-generated.css">
     <link rel="stylesheet" href="css/profile.css">
 </head>
 <body>
@@ -43,8 +44,13 @@
 <div class="chat-messages" id="chatMessages">
     <!-- 默认欢迎语，JavaScript会替换为实际的欢迎语 -->
     <div class="message bot-message">
-        <div class="message-bubble">您好，我是您的智能体助手，请问有什么可以帮助您？</div>
-        <button class="voice-msg-btn" data-text="您好，我是您的智能体助手，请问有什么可以帮助您？">朗读</button>
+        <div class="message-content">
+            <div class="ai-gen-block ai-gen-block--text">
+                <div class="ai-gen-block__label-row"><span class="ai-gen-badge ai-gen-badge--text" title="文字内容由人工智能生成" aria-label="AI生成">AI生成</span></div>
+                <div class="ai-gen-block__body"><div class="message-bubble">您好，我是您的智能体助手，请问有什么可以帮助您？</div></div>
+            </div>
+        </div>
+        <button type="button" class="voice-msg-btn" data-text="您好，我是您的智能体助手，请问有什么可以帮助您？">朗读</button>
     </div>
 </div>
 <div class="chat-input-area">
@@ -103,6 +109,7 @@
 
 <script src="js/profile.js"></script>
 <script src="js/remit-upload.js"></script>
+<script src="js/ai-generated.js"></script>
 <script src="js/chat.js"></script>
 </div>
 </body>
