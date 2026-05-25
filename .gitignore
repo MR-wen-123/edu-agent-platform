@@ -1,5 +1,8 @@
 node_modules/
 .env
+assets/fonts/*.ttf
+assets/fonts/*.otf
+!assets/fonts/.gitkeep
 uploads/*
 data/*
 !data/.gitkeep

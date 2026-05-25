@@ -1,4 +1,4 @@
-# 智教未来 · 教育智能体平台
+# 智教未来 | 教育智能体平台
 
 **当前版本：v2.0**
 
@@ -50,19 +50,19 @@
 
 ### 账号与安全
 
-- **双角色登录**：教师 / 学生；Cookie 会话。
+- **双角色登录**：教师 / 学生；Cookie 会话；**页面按角色隔离**（学生打开教师工作台地址会自动跳转到对话页）。
 - **学生自助注册**：`register.html`，条款与隐私政策弹窗；注册成功账号默认为**未启用**状态。
 - **密码安全**：bcrypt 哈希存储，启动时自动迁移遗留明文密码。
 
 ### 界面与导航
 
 - **统一侧栏顺序**：智能体中心 → 知识库工坊 → 学情分析 → 学生管理（各页一致，避免切换时菜单“跳位”）。
-- **首页防闪烁**：`index-boot.js` 在样式加载前根据 URL Tab 与教师 Cookie 预置页面状态。
+- **首页防闪烁与角色拦截**：`index-boot.js` 在样式加载前根据 URL Tab 预置 Tab 状态；已登录**教师**预置侧栏；已登录**学生**访问 `index.html` 时立即重定向至 `chat.html`。
 - **响应式**：智能体卡片同行等高且内容可滚动；知识库工坊整体滚动；顶栏窄屏自动换行。
 
 ### 其他
 
-- **学习周报**：学生端查看周报，支持导出 PDF（需配置中文字体路径）；对话摘要中 AI 回复摘录带 **「AI生成」** 标识。
+- **学习周报**：学生端查看周报，支持导出 PDF（启动时自动缓存本机中文字体）；对话摘要中 AI 回复摘录带 **「AI生成」** 标识。
 - **数据持久化**：智能体、知识库、用户、学情事件、对话会话等存于本地 JSON / 文件目录。
 
 ---
@@ -77,7 +77,7 @@
 | 图表 | Chart.js（学情分析） |
 | 表格导出 | SheetJS（学情 Excel） |
 | 语音 | Web Speech API + MediaRecorder |
-| 文档 | pdf-parse、pdfjs-dist、tesseract.js、mammoth |
+| 文档 | pdf-parse、pdfjs-dist、tesseract.js、mammoth、pdfkit（学习周报 PDF） |
 | 安全 | bcrypt |
 
 ---
@@ -87,6 +87,7 @@
 - Node.js >= 16.x
 - npm 或 yarn
 - （可选）各模型有效 API 密钥（至少配置一个常用模型）
+- 线上地址只配置了免费可用的智谱模型，其他的处于无API-key的状态
 
 ---
 
@@ -102,7 +103,10 @@ npm install
 # 3. 配置环境变量（复制模板后填写密钥）
 cp .env.example .env
 
-# 4. 启动服务
+# 4.（推荐）配置学习周报 PDF 中文字体
+npm run setup:report-font
+
+# 5. 启动服务
 npm start
 ```
 
@@ -123,7 +127,8 @@ npm start
 
 1. 打开登录页，选择 **学生** 或 **教师** 身份。
 2. 学生无账号可点击「立即注册」，填写用户名与密码（注册数据写入 `data/users.json`，**默认禁用**）。
-3. 教师登录后进入 **智能体工作台**；学生在账号被教师 **恢复** 后方可登录并进入 **对话页**。
+3. 教师登录后进入 **智能体工作台**（`index.html`）；学生在账号被教师 **恢复** 后方可登录并进入 **对话页**（`chat.html`）。
+4. 各角色默认入口不同；学生即使手动输入教师页地址，也会被自动带回对话页。
 
 ### 教师：智能体与知识库
 
@@ -135,7 +140,7 @@ npm start
 
 1. 左侧切换智能体，输入文字或语音提问。
 2. 语音消息可 **回听**；AI 回复可 **朗读**。
-3. 可选进入 **学习周报** 查看或下载 PDF 报告。
+3. 可选进入 **学习周报** 查看或 **导出 PDF 学习报告**（需服务器已配置中文字体，见下方「学习周报 PDF 字体」）。
 
 ### 教师：学情与学生管理
 
@@ -155,10 +160,53 @@ npm start
 | `STUDENT_PRIVACY_MODE` | 学生隐私模式，默认 `strict` |
 | `FEDERATED_LEARNING_ENABLED` | 是否启用联邦学习梯度上报 |
 | `PDF_OCR_ENABLED` / `PDF_OCR_MAX_PAGES` | 扫描版 PDF OCR |
-| `REPORT_PDF_FONT` | 周报 PDF 中文字体路径（**.ttf**，如 `C:\Windows\Fonts\simhei.ttf`） |
+| `REPORT_PDF_FONT` | 周报 PDF 中文字体路径（**.ttf/.otf**）；未设置时自动从系统字体缓存到 `assets/fonts/` |
 | `SMMS_TOKEN` / `QUESTION_IMAGE_HOSTS` | 题目拍照图床相关 |
 
 > 豆包、文心 API 地址请以官方文档为准。PDF OCR 首次运行需下载语言包，耗时较长属正常现象。
+
+### 学习周报 PDF 字体
+
+导出 PDF 使用 PDFKit，必须嵌入 **.ttf** 或 **.otf** 中文字体（**不支持 .ttc**，如 `NotoSansCJK-Regular.ttc`）。
+
+**Windows**：安装中文字体后，启动服务会自动将系统字体复制到 `assets/fonts/NotoSansSC-Regular.ttf`。
+
+**Linux（推荐步骤）**：
+
+```bash
+# Debian / Ubuntu：推荐文泉驿微米黑（提供 .ttf）
+sudo apt update
+sudo apt install -y fonts-wqy-microhei
+
+# 进入项目目录，缓存字体并启动
+cd edu-agent-platform
+npm run setup:report-font
+npm start
+```
+
+启动成功时控制台应出现：
+
+```text
+📄 学习周报 PDF 字体: .../assets/fonts/NotoSansSC-Regular.ttf
+```
+
+**手动指定路径**（写入 `.env` 后重启）：
+
+```env
+REPORT_PDF_FONT=/usr/share/fonts/truetype/wqy/wqy-microhei.ttf
+```
+
+查找本机可用字体：
+
+```bash
+fc-list :lang=zh file | grep -E '\.(ttf|otf)$'
+```
+
+**Docker / 无 root**：将 `.ttf` 文件放到 `assets/fonts/NotoSansSC-Regular.ttf` 后重启即可。
+
+**CentOS / RHEL / Fedora**：`sudo yum install wqy-microhei-fonts` 或 `sudo dnf install wqy-microhei-fonts`，再执行 `npm run setup:report-font`。
+
+> `assets/fonts/*.ttf` 已加入 `.gitignore`，部署到新机器后需执行一次 `npm run setup:report-font`，或手动复制字体文件。
 
 ---
 
@@ -196,12 +244,16 @@ edu-agent-platform/
 │   ├── voice-recordings.js   # 语音录音存储
 │   ├── chat-sessions.js      # 对话持久化
 │   ├── weekly-report.js      # 学习周报
-│   ├── weekly-report-pdf.js  # 周报 PDF
+│   ├── weekly-report-pdf.js  # 周报 PDF 生成
+│   ├── report-font.js        # 周报 PDF 中文字体解析与缓存
 │   ├── kb-pdf-process.js     # 知识库 PDF 后台处理
 │   └── ...
+├── assets/fonts/             # 周报 PDF 字体缓存（.ttf 不提交 Git）
+├── scripts/
+│   └── setup-report-font.js  # 配置/缓存 PDF 中文字体
 ├── public/
-│   ├── index.html            # 教师工作台
-│   ├── chat.html             # 学生对话
+│   ├── index.html            # 教师工作台（学生访问会重定向）
+│   ├── chat.html             # 学生对话（主入口）
 │   ├── login.html / register.html
 │   ├── analytics.html        # 学情分析
 │   ├── students.html         # 学生管理
@@ -209,7 +261,7 @@ edu-agent-platform/
 │   ├── css/
 │   │   └── ai-generated.css  # AI 生成内容标识样式
 │   └── js/
-│       ├── index-boot.js     # 首页首屏 Tab/教师菜单预置
+│       ├── index-boot.js     # 首页首屏 Tab 预置；学生访问 index 时重定向
 │       ├── ai-generated.js   # 「AI生成」标签组件
 │       ├── sidebar.js        # 侧栏通用脚本
 │       └── ...
@@ -236,8 +288,11 @@ edu-agent-platform/
 **4. PDF / DOCX 内容为空？**  
 确认文件未加密、小于 50MB；扫描版 PDF 等待 OCR 完成，或用手动创建粘贴文本。
 
-**5. 周报 PDF 中文乱码？**  
-在 `.env` 设置 `REPORT_PDF_FONT` 为本地 **.ttf** 字体路径（不要用 .ttc）。
+**5. 周报 PDF 中文乱码或导出失败？**  
+- **原因**：未找到 **.ttf/.otf** 中文字体；仅用 `.ttc`（如部分 Noto CJK 包）无效。  
+- **处理**：执行 `npm run setup:report-font` 后重启；Linux 推荐 `sudo apt install fonts-wqy-microhei`。  
+- **验证**：启动日志含 `📄 学习周报 PDF 字体: ...`；若无字体，导出会返回错误提示而非乱码 PDF。  
+- 详见上文「学习周报 PDF 字体」章节。
 
 **6. 如何新增模型？**  
 在 `server.js` 的 `modelConfig` 与 `.env`、前端创建智能体下拉框中同步添加。
@@ -247,6 +302,19 @@ edu-agent-platform/
 
 **8. 从学情/学生管理回首页闪烁？**  
 请强刷页面（Ctrl+F5）；若仍异常，确认已加载 `js/index-boot.js`。
+
+**9. 学生登录后还能打开教师工作台？**  
+`index.html`、`analytics.html`、`students.html` 仅教师可访问。学生登录后若手动输入上述地址，会自动跳转到 `chat.html`（学习周报 `report.html` 仅学生可访问）。若仍看到教师页，请硬刷新清除缓存。
+
+### 页面与角色对照
+
+| 页面 | 路径 | 教师 | 学生 |
+|------|------|:----:|:----:|
+| 智能体工作台 | `index.html` | ✅ | 自动跳转 `chat.html` |
+| 学情分析 | `analytics.html` | ✅ | 自动跳转 `chat.html` |
+| 学生管理 | `students.html` | ✅ | 自动跳转 `chat.html` |
+| 对话 | `chat.html` | ✅ | ✅（主入口） |
+| 学习周报 | `report.html` | 跳转登录 | ✅ |
 
 ---
 

@@ -4,7 +4,7 @@
 
 ## 📅 项目概述
 
-**项目名称**: 智教未来 - 教育智能体平台  
+**项目名称**: 智教未来 | 教育智能体平台  
 **开发周期**: 2026年5月  
 **核心功能**: 
 - 多AI模型支持（DeepSeek、豆包、智谱GLM、文心一言）
@@ -18,8 +18,9 @@
 - 语音交互功能（语音输入、发音纠错、朗读；自动播报默认关闭）
 - 新注册学生默认禁用、学生列表每页条数可选
 - AI 生成内容标识（对话回复、发音反馈、思考中、周报摘录等）
+- 学习周报 PDF 导出（中文字体自动缓存，Linux 部署可 `setup:report-font`）
 - 知识库查看弹框与编辑弹框统一外围布局与滚动体验
-- 学生/教师角色权限控制（密码 bcrypt 哈希存储）
+- 学生/教师角色权限控制（密码 bcrypt 哈希存储；学生访问教师页自动重定向）
 - 现代化登录/注册界面
 
 ---
@@ -787,8 +788,40 @@ npm start
 
 ---
 
-## 🤖 部署方案
+### 阶段十六：学习周报 PDF 中文字体（2026-05-19）
 
+#### 58. 学习周报 PDF 中文乱码修复
+**用户问题**: 学生学习周报导出 PDF 时中文乱码；Linux 服务器上尤其明显  
+**原因**: PDFKit 需嵌入 **.ttf/.otf** 字体；找不到字体时回退 Helvetica，中文无法显示。Linux 常见 `fonts-noto-cjk` 仅提供 **.ttc**，与 PDFKit 不兼容  
+**解决方案**:
+- 新增 `lib/report-font.js`：解析系统/环境变量字体，启动时将可用字体缓存到 `assets/fonts/NotoSansSC-Regular.ttf`
+- 重构 `lib/weekly-report-pdf.js`：用字体**文件路径**注册（`registerFont`），无字体时**拒绝生成**并返回明确错误，避免输出乱码 PDF
+- 新增 `scripts/setup-report-font.js` 与 npm 脚本 `setup:report-font`
+- `server.js` 启动时调用 `ensureBundledFont()` 并打印字体路径
+- `.gitignore` 忽略 `assets/fonts/*.ttf|*.otf`，部署后需在目标机执行一次字体配置
+
+**Linux 推荐**:
+```bash
+sudo apt install -y fonts-wqy-microhei   # 提供 .ttf，兼容性好
+cd edu-agent-platform && npm run setup:report-font && npm start
+# 或在 .env 设置 REPORT_PDF_FONT=/usr/share/fonts/truetype/wqy/wqy-microhei.ttf
+```
+
+**相关文件**: `lib/report-font.js`、`lib/weekly-report-pdf.js`、`scripts/setup-report-font.js`、`server.js`、`package.json`、`.gitignore`、`assets/fonts/.gitkeep`、`README.md`
+
+#### 59. 学生误入教师工作台
+**用户问题**: 学生已登录且未退出时，在同一浏览器新标签直接打开 `index.html`，仍能看到教师工作台（智能体中心、知识库工坊等）  
+**原因**: `index.html` 仅对学生隐藏部分按钮与侧栏项，未做页面级角色拦截；与 `analytics.html`、`students.html` 行为不一致  
+**解决方案**:
+- `public/js/index-boot.js`：首屏读取 Cookie，若 `role === 'student'` 则 `location.replace('chat.html')`，减少教师页闪现
+- `public/js/app.js`：`initPage` 在 `checkLogin` 后再次校验，学生一律重定向至对话页
+
+**相关文件**: `public/js/index-boot.js`、`public/js/app.js`、`README.md`
+
+---
+
+## 🤖 部署方案
+### 本项目已部署在腾讯云，下面是AI推荐方案：
 ### Render 免费部署
 
 1. 推送代码到 GitHub/Gitee 仓库
@@ -802,12 +835,12 @@ npm start
 | 配置项 | 值 |
 |--------|-----|
 | Runtime | Node.js |
-| Build Command | npm install |
+| Build Command | npm install && npm run setup:report-font |
 | Start Command | npm start |
 | Disk Mount | /opt/render/project/src/data → 1GB |
 
 ---
 
-**最后更新**: 2026年5月17日  
+**最后更新**: 2026年5月19日  
 **版本**: v2.0  
-**更新内容**: AI 生成内容「AI生成」标识（对话/周报/发音反馈/思考中，朗读旁不标识）、知识库查看弹框与编辑弹框统一布局与滚动、演示 PPT 纯文本稿（`docs/presentation-ppt-text.txt`）；并包含 v1.7.0 的布局优化、侧栏防闪烁、学生默认禁用、自动图标与语音播报修复等能力
+**更新内容**: 学习周报 PDF 中文字体自动缓存与 Linux 部署说明；学生访问 `index.html` 自动跳转对话页（角色页面隔离）；并包含 AI 生成标识、知识库弹框统一、演示 PPT 文稿、布局与语音播报等 v2.0 能力

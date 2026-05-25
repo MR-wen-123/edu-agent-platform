@@ -116,14 +116,22 @@ function speechFeedbackHtml(speechAnalysis, extraClass) {
     return '<div class="speech-feedback' + extraClass + '">' + inner + '</div>';
 }
 
+function formatBotBubbleHtml(text) {
+    if (window.ChatFormat && ChatFormat.formatBotMessageHtml) {
+        return ChatFormat.formatBotMessageHtml(text);
+    }
+    return escapeHtml(text);
+}
+
 function buildBotMessageHtml(text, speechAnalysis, ts, isAiContent) {
     isAiContent = isAiContent !== false;
     var escaped = escapeHtml(text);
+    var bubbleHtml = formatBotBubbleHtml(text);
     var content = '<div class="message-content">';
     if (isAiContent && window.AiGenerated) {
-        content += AiGenerated.botBubbleHtml(escaped);
+        content += AiGenerated.botBubbleHtml(bubbleHtml);
     } else {
-        content += '<div class="message-bubble">' + escaped + '</div>';
+        content += '<div class="message-bubble">' + bubbleHtml + '</div>';
     }
     content += messageTimeHtml(ts);
     content += '</div>';
@@ -149,6 +157,7 @@ function renderBotMessageUI(text, speechAnalysis, ts) {
     div.className = 'message bot-message';
     div.innerHTML = buildBotMessageHtml(text, speechAnalysis, ts, true);
     container.appendChild(div);
+    if (window.ChatFormat) ChatFormat.applyToMessageElement(div);
     container.scrollTop = container.scrollHeight;
 }
 
@@ -1333,6 +1342,7 @@ function addBotMessage(text, speechAnalysis, skipHistory, isAiContent) {
     var ts = skipHistory ? null : nowTimestamp();
     div.innerHTML = buildBotMessageHtml(text, speechAnalysis, ts, isAiContent);
     container.appendChild(div);
+    if (window.ChatFormat) ChatFormat.applyToMessageElement(div);
     container.scrollTop = container.scrollHeight;
 
     if (!skipHistory) {

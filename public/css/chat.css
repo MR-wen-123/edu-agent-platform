@@ -315,6 +315,14 @@ body {
     border: 1px solid #dbecf2;
 }
 
+/* KaTeX 数学公式 */
+.message-bubble .katex { font-size: 1.05em; }
+.message-bubble .katex-display {
+    margin: 0.4em 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
 /* 思考中动画文字 */
 .typing { color: #6c8b9e; }
 

@@ -41,6 +41,7 @@ const {
 } = require('./lib/agent-template');
 const { createWeeklyReport } = require('./lib/weekly-report');
 const { generateWeeklyReportPdf } = require('./lib/weekly-report-pdf');
+const { ensureBundledFont, resolveChineseFont } = require('./lib/report-font');
 const { createStudentPrivacy } = require('./lib/student-privacy');
 const { hashPassword, verifyPassword, migrateUserPasswords } = require('./lib/password');
 const userAdmin = require('./lib/user-admin');
@@ -1865,6 +1866,13 @@ app.use((req, res) => {
     }
     res.status(404).send('Not Found');
 });
+
+const reportPdfFont = ensureBundledFont() || resolveChineseFont();
+if (reportPdfFont) {
+    console.log('📄 学习周报 PDF 字体:', reportPdfFont);
+} else {
+    console.warn('⚠️ 学习周报 PDF：未找到中文字体，导出可能失败。请运行 npm run setup:report-font');
+}
 
 app.listen(PORT, () => {
     console.log(`🚀 平台已启动: http://localhost:${PORT}`);

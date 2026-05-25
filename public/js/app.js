@@ -1145,10 +1145,15 @@ function applyTabFromUrlSync() {
     else setTabUI('agents');
 }
 
-/* 初始化主页面 */
+/* 初始化主页面（仅教师） */
 async function initPage() {
     applyTabFromUrlSync();
-    await checkLogin();
+    var user = await checkLogin();
+    if (!user) return;
+    if (user.role === 'student') {
+        window.location.replace('chat.html');
+        return;
+    }
     loadUserInfo();
     await loadAgents();
     await loadKnowledge();

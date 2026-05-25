@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "restart": "powershell -ExecutionPolicy Bypass -File scripts/restart.ps1"
+    "restart": "powershell -ExecutionPolicy Bypass -File scripts/restart.ps1",
+    "setup:report-font": "node scripts/setup-report-font.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.100",

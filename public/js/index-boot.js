@@ -14,6 +14,10 @@
         var match = document.cookie.match(/(?:^|; )user=([^;]*)/);
         if (match) {
             var user = JSON.parse(decodeURIComponent(match[1]));
+            if (user && user.role === 'student') {
+                window.location.replace('chat.html');
+                return;
+            }
             if (user && user.role === 'teacher') {
                 root.classList.add('teacher-user');
             }
